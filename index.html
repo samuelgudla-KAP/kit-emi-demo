@@ -1164,8 +1164,8 @@ Object.assign(ACT, {
   assistOpen() { const p = me(), as = p.kit.assist, pi = currentPI(p); if (!as || !pi) return 'Nothing to confirm';
     if (as.path === 'FULL') { U.ps = 'review'; U.pstack = ['home']; return; }
     U.loanAmt = as.amount; U.plan = {code: as.plan, t: as.tenure}; U.consent = []; U.piChecked = false; U.ps = 'consent'; U.pstack = ['home', 'review', 'plan']; },
-  pStmt() { const p = me(), a = p.kit.assign; a.stmt = true; a.stmtBy = 'Partner'; audit(p.id, 'Bank statement uploaded by partner'); alertA('Ops', `${p.name} uploaded a bank statement`); toast('Bank statement uploaded'); },
-  pSign() { const p = me(), a = p.kit.assign; if ((U.consent || []).length < 3) return 'All three consents are required'; if (!U.piChecked) return 'Open and check your PI first'; a.form = true; a.formAt = nowTs(); a.formBy = 'Partner (in app)'; audit(p.id, 'Application form signed by partner in app'); alertA('Ops', `${p.name} signed the EMI application form`); U.consent = []; U.piChecked = false; ACT.back(); toast('✅ Application form signed'); },
+  pStmt() { const p = me(), a = p.kit.assign; a.stmt = true; a.stmtBy = 'Partner'; audit(p.id, 'Bank statement uploaded by partner'); alertA('Ops', `${p.name} uploaded a bank statement`); toast('Bank statement uploaded'); autoSubmit(p.id); },
+  pSign() { const p = me(), a = p.kit.assign; if ((U.consent || []).length < 3) return 'All three consents are required'; if (!U.piChecked) return 'Open and check your PI first'; a.form = true; a.formAt = nowTs(); a.formBy = 'Partner (in app)'; audit(p.id, 'Application form signed by partner in app'); alertA('Ops', `${p.name} signed the EMI application form`); U.consent = []; U.piChecked = false; ACT.back(); toast('✅ Application form signed'); autoSubmit(p.id); },
   checkPI(no) { U.piChecked = true; U.modal = {type: 'pi', no}; },
   uploadDoc(klr, doc) { uploadInfoDoc(klr, doc); toast('Document sent to lender (A2)'); },
   openSelfie(klr) { const l = loanBy(klr); U.sheet = {type: 'selfie', klr, stage: l.selfie?.pass ? 'result' : 'intro', img: l.selfie?.pass ? l.selfie.img : null, result: l.selfie?.pass ? l.selfie : null, err: '', kfsOk: false}; },
@@ -1290,6 +1290,7 @@ PS.home = p => {
 };
 PS.kit = p => {
   const a = p.kit.assign;
+  if (a && a.status === 'SUBMITTED' && p.kit.status === 'LOAN_IN_PROGRESS') return PS.status(p);
   if (a && ['PAYMENT_PENDING', 'KIT_ASSIGNED', 'APPLICATION_IN_PROGRESS'].includes(p.kit.status)) return kitAssigned(p, a);
   if (!a && ['NOT_STARTED', 'OWN_KIT_REJECTED', 'PI_EXPIRED', 'PI_GENERATED'].includes(p.kit.status)) {
     let body = p.kit.status === 'OWN_KIT_REJECTED' ? `<div class="note red mb12"><b>Own Kit request rejected</b><br>${esc(p.kit.rejectReason)}</div>` : '';
@@ -1339,7 +1340,7 @@ function kitAssigned(p, a) {
     body += `<div class="sumline"><span class="mut">Down payment</span><span>${inr(t.down)} ${a.downPaid ? bd('Paid', 'green') : bd('Pending', 'amber')}</span></div><div class="sumline"><span class="mut">Loan amount</span><span>${inr(t.amt)}</span></div><div class="sumline"><span class="mut">Tenure</span><span>${a.tenure} months</span></div>${t.c ? `<div class="sumline"><span class="mut">Indicative EMI</span><span>${inr(t.c.emi)}/month · ≈ ${inr(t.c.perPayout)} per payout</span></div>` : ''}
       <div class="xs mut mt8">Final EMI will be confirmed by ${S.lender.name}. EMIs are deducted from your Mon/Wed/Fri payouts.</div></div>
       <div class="pc"><h4 class="mb8">Before we apply to ${S.lender.name}</h4>${ck(a.form, 'Application form signed', `<button class="btn pri sm" ${ca('go', 'appform')}>Sign</button>`)}${ck(a.stmt, 'Bank statement uploaded', `<label class="btn pri sm">Upload<input type="file" accept=".pdf,image/*" class="hide" onchange="act('pStmt')"></label><button class="btn sm" ${ca('pStmt')}>Sample</button>`)}${ck(a.downPaid, 'Down payment paid', `<button class="btn pri sm" ${ca('openPay', 'DOWN_ASG', a.down)}>Pay ${inr(a.down)}</button>`)}
-      <div class="xs mut mt8">${asgReady(a) ? 'All done. The Kapston team will submit your application to ' + S.lender.name + '.' : 'Complete these yourself, or the Kapston team can do them with you at the centre.'}</div></div>`;
+      <div class="xs mut mt8">${asgReady(a) ? 'All done. Your application has moved to ' + S.lender.name + '.' : 'Complete these yourself, or with the Kapston team at the centre. Once all three are done, your application goes to ' + S.lender.name + ' automatically.'}</div></div>`;
     if (l) body += `<button class="btn pri block" ${ca('go', 'status')}>Track application</button>`;
   } else {
     body += `<div class="sumline tot"><span>Pay</span><span>${inr(pi.total)}</span></div><div class="xs mut mt8">UPI, card or net banking. Or pay at the centre.</div></div>`;
@@ -1841,12 +1842,21 @@ function asgModify(pid, sel, reason) {
   audit(pid, `Kit modified: ${old?.no || '—'} → ${pi.no} (${inr(ch.from)} → ${inr(pi.total)})`, reason);
   return null;
 }
+/* When form, statement and down payment are all done, the file moves to the loan application process automatically (A1). */
+function autoSubmit(pid) {
+  const p = partner(pid), a = asg(p);
+  if (!a || a.mode !== 'EMI' || a.status === 'SUBMITTED' || !asgReady(a)) return false;
+  if (a.flag) { alertA('Ops', `${p.name}: checklist complete but row is not EMI-eligible`); return false; }
+  const e = submitRow(pid); if (e) { alertA('Ops', 'Auto-submit failed: ' + e); return false; }
+  toast(`📨 ${p.name}: application moved to lender (A1)`); return true;
+}
 function recordDown(pid, method, ref) {
   const p = partner(pid), a = asg(p), pi = currentPI(p);
   const pay = {id: 'pay_' + pad(nx('pay'), 8), pid, method, amount: a.down, purpose: 'DOWN_PAYMENT', at: nowTs(), status: 'captured', piNo: pi.no, ref, collectedBy: actor()};
   S.payments.push(pay); a.downPaid = true; a.downPayId = pay.id;
   note(pid, 'Down payment received', `${inr(a.down)} for ${pi.no} (${method}).`, 'kit');
   audit(pid, `Down payment ${inr(a.down)} recorded · ${method} · ${ref}`);
+  autoSubmit(pid);
 }
 function submitRow(pid) {
   const p = partner(pid), a = asg(p), pi = currentPI(p);
@@ -1877,7 +1887,7 @@ Object.assign(ACT, {
   kbPick(pid) { const b = U.actx.nb; b.pick = b.pick.includes(pid) ? b.pick.filter(x => x !== pid) : [...b.pick, pid]; },
   kbAll(ids) { const b = U.actx.nb; const list = ids.split(','); b.pick = b.pick.length === list.length ? [] : list; },
   kbAssign() { const r = assignBatch(U.actx.nb); if (!r.startsWith('KB-')) return r; toast(`Batch ${r} assigned · PIs generated · partners notified`); U.actx.nb = batchDefaults(); U.actx.tab = 'rows'; },
-  kbCheck(pid, f) { const a = asg(partner(pid)); a[f] = !a[f]; if (f === 'form' && a.form) a.formAt = nowTs(); audit(pid, (f === 'form' ? 'Application form signed' : 'Bank statement uploaded') + (a[f] ? '' : ' (undone)')); },
+  kbCheck(pid, f) { const a = asg(partner(pid)); a[f] = !a[f]; if (f === 'form' && a.form) a.formAt = nowTs(); audit(pid, (f === 'form' ? 'Application form signed' : 'Bank statement uploaded') + (a[f] ? '' : ' (undone)')); autoSubmit(pid); },
   kbDown(pid) { U.modal = {type: 'kbDown', pid}; },
   kbDownSave() { const ref = val('kbdRef'); if (!ref) return 'Enter the payment reference'; recordDown(U.modal.pid, val('kbdMethod'), ref); U.modal = null; toast('Down payment recorded'); },
   kbTerms(pid) { const a = asg(partner(pid)); U.modal = {type: 'kbTerms', pid, tenure: a.tenure, down: a.down}; },
@@ -1940,7 +1950,7 @@ AP.kitob = () => {
         <td>${t ? `${a.tenure} m · down <b>${inr(t.down)}</b> (${t.pct}%)<div class="xs mut">Loan ${inr(t.amt)} · EMI ≈ ${t.c ? inr(t.c.emi) : '—'}</div>` : '—'}</td>
         <td>${checks}</td><td>${asgRowStatus(p, a)}</td><td class="right" style="white-space:nowrap">${actions}<button class="btn sm ghost" title="Open partner app" ${ca('kbOpenPhone', p.id)}>📱</button></td></tr>`;
     });
-    return head + tabs + `<div class="note blue mb12 xs">An EMI row is <b>Ready</b> only when the application form is signed, the bank statement is uploaded and the down payment is recorded. <b>Modify kit</b> adds or removes optional items (new PI, reason mandatory). <b>Edit terms</b> changes tenure and down payment, tagged <b>Custom terms</b> for approvers. When the lender asks for a document, the Business team uploads it here (A2).</div>`
+    return head + tabs + `<div class="note blue mb12 xs">When the application form is signed, the bank statement is uploaded and the down payment is paid (by the partner in the app or by the team), the row moves to the loan application process automatically (A1). <b>Modify kit</b> adds or removes optional items (new PI, reason mandatory). <b>Edit terms</b> changes tenure and down payment, tagged <b>Custom terms</b> for approvers. When the lender asks for a document, the Business team uploads it here (A2).</div>`
       + `<div class="card">${tbl(['Partner', 'Batch', 'Kit · PI', '#Kit value', 'Option', 'EMI terms', 'Checklist', 'Status', ''], rows)}</div>`;
   }
   // new batch
