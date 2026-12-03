@@ -1142,6 +1142,7 @@ Object.assign(ACT, {
   payNow() {
     const s = U.sheet;
     if (s.purpose === 'FULL') { payFull(U.pid, s.method, s.amount, 'FULL'); U.sheet = null; U.ps = 'delivery'; U.pstack = ['home']; toast('✅ Payment successful · kit ordered'); }
+    else if (s.purpose === 'DOWN_ASG') { recordDown(U.pid, s.method + ' (in app)', 'pg_' + pad(nx('pay'), 8)); U.sheet = null; alertA('Ops', `${me().name} paid the down payment in the app`); toast('✅ Down payment received'); }
     else if (s.purpose === 'DOWN_PAYMENT') { payDown(s.klr, s.method); U.sheet = null; toast('✅ Down payment received'); }
     else if (s.purpose === 'FORECLOSURE') { payForeclosure(s.klr, s.method); U.sheet = null; toast('✅ Foreclosure paid. Waiting for lender closure (W6).'); }
   },
@@ -1163,6 +1164,8 @@ Object.assign(ACT, {
   assistOpen() { const p = me(), as = p.kit.assist, pi = currentPI(p); if (!as || !pi) return 'Nothing to confirm';
     if (as.path === 'FULL') { U.ps = 'review'; U.pstack = ['home']; return; }
     U.loanAmt = as.amount; U.plan = {code: as.plan, t: as.tenure}; U.consent = []; U.piChecked = false; U.ps = 'consent'; U.pstack = ['home', 'review', 'plan']; },
+  pStmt() { const p = me(), a = p.kit.assign; a.stmt = true; a.stmtBy = 'Partner'; audit(p.id, 'Bank statement uploaded by partner'); alertA('Ops', `${p.name} uploaded a bank statement`); toast('Bank statement uploaded'); },
+  pSign() { const p = me(), a = p.kit.assign; if ((U.consent || []).length < 3) return 'All three consents are required'; if (!U.piChecked) return 'Open and check your PI first'; a.form = true; a.formAt = nowTs(); a.formBy = 'Partner (in app)'; audit(p.id, 'Application form signed by partner in app'); alertA('Ops', `${p.name} signed the EMI application form`); U.consent = []; U.piChecked = false; ACT.back(); toast('✅ Application form signed'); },
   checkPI(no) { U.piChecked = true; U.modal = {type: 'pi', no}; },
   uploadDoc(klr, doc) { uploadInfoDoc(klr, doc); toast('Document sent to lender (A2)'); },
   openSelfie(klr) { const l = loanBy(klr); U.sheet = {type: 'selfie', klr, stage: l.selfie?.pass ? 'result' : 'intro', img: l.selfie?.pass ? l.selfie.img : null, result: l.selfie?.pass ? l.selfie : null, err: '', kfsOk: false}; },
@@ -1327,14 +1330,16 @@ function kitAssigned(p, a) {
   const pi = currentPI(p), kit = kitById(a.kitId), l = a.klr && loanBy(a.klr);
   if (!pi) return {title: 'Your kit', body: `<div class="note red">Your proforma invoice expired. The Kapston team will reassign the kit at current prices.</div>`};
   const t = a.mode === 'EMI' ? asgTerms(pi, a) : null;
-  const ck = (ok, lab) => `<div class="step"><div class="n ${ok ? 'ok' : ''}">${ok ? '✓' : '•'}</div><div class="sp sm">${lab}</div></div>`;
+  const open = a.status !== 'SUBMITTED';
+  const ck = (ok, lab, btn) => `<div class="step"><div class="n ${ok ? 'ok' : ''}">${ok ? '✓' : '•'}</div><div class="sp sm">${lab}</div>${!ok && open ? btn : ok ? '<span class="xs" style="color:var(--green)">Done</span>' : ''}</div>`;
   let body = `<div class="note blue xs mb12">Assigned by the Kapston team (${a.batch}). Kit, payment option and EMI terms are set by the team; contact them to change anything.</div>
     ${piCard(pi, kit, a, p)}
     <div class="pc"><div class="row mb8"><h4 class="sp">Payment option</h4>${a.mode === 'EMI' ? bd('Kit with EMI', 'blue') : bd('Kit with full payment', 'purple')}</div>`;
   if (a.mode === 'EMI') {
     body += `<div class="sumline"><span class="mut">Down payment</span><span>${inr(t.down)} ${a.downPaid ? bd('Paid', 'green') : bd('Pending', 'amber')}</span></div><div class="sumline"><span class="mut">Loan amount</span><span>${inr(t.amt)}</span></div><div class="sumline"><span class="mut">Tenure</span><span>${a.tenure} months</span></div>${t.c ? `<div class="sumline"><span class="mut">Indicative EMI</span><span>${inr(t.c.emi)}/month · ≈ ${inr(t.c.perPayout)} per payout</span></div>` : ''}
       <div class="xs mut mt8">Final EMI will be confirmed by ${S.lender.name}. EMIs are deducted from your Mon/Wed/Fri payouts.</div></div>
-      <div class="pc"><h4 class="mb8">Before we apply to ${S.lender.name}</h4>${ck(a.form, 'Application form signed')}${ck(a.stmt, 'Bank statement uploaded')}${ck(a.downPaid, 'Down payment paid')}<div class="xs mut mt8">The Kapston team completes these with you and submits the application.</div></div>`;
+      <div class="pc"><h4 class="mb8">Before we apply to ${S.lender.name}</h4>${ck(a.form, 'Application form signed', `<button class="btn pri sm" ${ca('go', 'appform')}>Sign</button>`)}${ck(a.stmt, 'Bank statement uploaded', `<label class="btn pri sm">Upload<input type="file" accept=".pdf,image/*" class="hide" onchange="act('pStmt')"></label><button class="btn sm" ${ca('pStmt')}>Sample</button>`)}${ck(a.downPaid, 'Down payment paid', `<button class="btn pri sm" ${ca('openPay', 'DOWN_ASG', a.down)}>Pay ${inr(a.down)}</button>`)}
+      <div class="xs mut mt8">${asgReady(a) ? 'All done. The Kapston team will submit your application to ' + S.lender.name + '.' : 'Complete these yourself, or the Kapston team can do them with you at the centre.'}</div></div>`;
     if (l) body += `<button class="btn pri block" ${ca('go', 'status')}>Track application</button>`;
   } else {
     body += `<div class="sumline tot"><span>Pay</span><span>${inr(pi.total)}</span></div><div class="xs mut mt8">UPI, card or net banking. Or pay at the centre.</div></div>`;
@@ -1398,6 +1403,17 @@ PS.plan = p => {
       })() : `<div class="note">No EMI plan for ${inr(amt)}. Change the loan amount.</div>`)
       + `<div class="xs mut">Final EMI is confirmed by ${S.lender.name}.</div>`,
     foot: `<button class="btn pri lg block ${U.plan ? '' : 'dis'}" ${ca('toConsent')}>Continue</button>`};
+};
+PS.appform = p => {
+  const a = p.kit.assign, pi = currentPI(p); if (!a || !pi) return {title: 'Application form', body: '<div class="empty">No kit assigned</div>'};
+  const t = asgTerms(pi, a), c = U.consent || [];
+  const items = [`I agree to share my KYC (PAN, masked Aadhaar, selfie) and bank details with ${S.lender.name}.`, `I allow ${S.lender.name} to check my credit report.`, 'I authorise Kapston to deduct EMIs from my payouts, including any amount Kapston pays on my behalf.'];
+  return {title: 'EMI application form', sub: S.lender.name,
+    body: `<div class="pc sm"><div class="xs mut sb mb8">APPLICANT</div><div class="sumline"><span class="mut">Name (as per PAN)</span><span>${esc(p.name)}</span></div><div class="sumline"><span class="mut">PAN</span><span class="mono">${p.pan}</span></div><div class="sumline"><span class="mut">Mobile</span><span>${p.mobile}</span></div><div class="sumline"><span class="mut">Bank</span><span class="mono">••${p.bank.acc.slice(-4)} · ${p.bank.ifsc}</span></div></div>
+      <div class="pc sm"><div class="xs mut sb mb8">LOAN</div><div class="sumline"><span class="mut">Kit value (PI)</span><span>${inr(pi.total)} <a href="#" class="xs" onclick="event.preventDefault();act('checkPI','${pi.no}')">open PI</a></span></div><div class="sumline"><span class="mut">Down payment</span><span>${inr(t.down)}</span></div><div class="sumline"><span class="mut">Loan amount</span><span class="b">${inr(t.amt)}</span></div><div class="sumline"><span class="mut">Tenure</span><span>${a.tenure} months</span></div>${t.c ? `<div class="sumline"><span class="mut">Indicative EMI</span><span>${inr(t.c.emi)}/month</span></div>` : ''}${U.piChecked ? '<div class="xs mt4" style="color:var(--green)">✓ PI checked</div>' : '<div class="xs mt4" style="color:var(--red)">Open and check the PI before signing</div>'}</div>
+      <div class="pc">${items.map((x, i) => `<label class="chk mb12"><input type="checkbox" ${c.includes(i) ? 'checked' : ''} onchange="act('tickConsent',${i})"><span class="sm">${x}</span></label>`).join('')}</div>
+      <div class="note blue xs">Signing stores the time and app version as your e-signature on this form.</div>`,
+    foot: `<button class="btn pri lg block ${c.length === 3 && U.piChecked ? '' : 'dis'}" ${ca('pSign')}>✍️ Sign application form</button>`};
 };
 PS.consent = p => {
   const c = U.consent || [];
