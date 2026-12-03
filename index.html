@@ -751,6 +751,19 @@ const loanAdminLabel = l => l.status === 'KAPSTON_APPROVAL_PENDING' ? 'Pending L
 const loanAppLabel = l => ['SUBMITTED','LENDER_REVIEW'].includes(l.status) ? LOAN_APP[l.status] + S.lender.name : l.status === 'INFO_REQUIRED' ? LOAN_APP.INFO_REQUIRED : LOAN_APP[l.status];
 const bd = (t, tone) => `<span class="bd ${tone || ''}">${esc(t)}</span>`;
 const kitBadge = s => bd(KIT_LABEL[s] || s, KIT_TONE[s]);
+/* One onboarding status per partner that follows the loan and order, not just the kit step */
+const LOAN_STAGE = {SUBMITTED:['Submitted to lender','blue'], LENDER_REVIEW:['Lender review','blue'], INFO_REQUIRED:['Lender needs documents','amber'], OFFER_READY:['Offer ready · selfie pending','amber'],
+  OFFER_ACCEPTED:['Offer accepted','purple'], DISBURSAL_REQUESTED:['Disbursal requested','blue'], DISBURSED:['Loan disbursed','green'], ACTIVE:['Loan disbursed','green'],
+  LENDER_REJECTED:['Lender rejected','red'], KAPSTON_REJECTED:['Kapston rejected','red'], CANCELLED:['Application cancelled','red']};
+function kitStage(p) {
+  const st = p.kit.status, a = p.kit.assign, l = p.kit.klr && loanBy(p.kit.klr);
+  if (st === 'APPLICATION_IN_PROGRESS' && a) { const n = [a.form, a.stmt, a.downPaid].filter(Boolean).length; return [`EMI application · ${n}/3 done`, n ? 'blue' : 'amber']; }
+  if (st === 'KIT_ASSIGNED' && l && ['LENDER_REJECTED','KAPSTON_REJECTED','CANCELLED'].includes(l.status)) return [LOAN_STAGE[l.status][0] + ' · kit assigned', 'red'];
+  if (st === 'LOAN_IN_PROGRESS' && l) { if (l.status === 'KAPSTON_APPROVAL_PENDING') return [`Pending L${l.level} approval`, 'purple']; const m = LOAN_STAGE[l.status]; if (m) return m; }
+  if (st === 'PAID' && l) return ['Loan disbursed · ordering kit', 'green'];
+  return [KIT_LABEL[st] || st, KIT_TONE[st]];
+}
+const kitStageBadge = p => { const [t, tone] = kitStage(p); return bd(t, tone); };
 const loanBadge = l => bd(loanAdminLabel(l), LOAN_TONE[l.status]);
 
 /* ---------- kit step: PI ---------- */
@@ -831,7 +844,7 @@ function overrideKit(pid, action, reason) {
   else { p.kit.status = action; p.kit.path = action === 'WAIVED' ? 'Override: waived' : 'Override: assigned offline'; }
   p.kit.history.push({at: nowTs(), from, to: p.kit.status, reason, by: actor()});
   audit(p.id + ' Kit step', `Override ${from} → ${p.kit.status}`, reason);
-  note(pid, 'Kit step updated by Kapston', `${KIT_LABEL[p.kit.status]}. Reason: ${reason}`, 'kit');
+  note(pid, 'Kit step updated by Kapston', `${kitStage(p)[0]}. Reason: ${reason}`, 'kit');
   return null;
 }
 
@@ -1259,7 +1272,7 @@ PS.home = p => {
     ['KYC', 'Aadhaar, PAN and selfie', kycOk],
     ['Bank details', bankOk ? 'Penny-drop verified' : 'Verification pending', bankOk],
     ['Background verification', 'SpringVerify · ' + p.bgv, bgvOk],
-    ['Kit', p.type === 'Helper' ? 'Not required for Helpers' : KIT_LABEL[p.kit.status], p.type === 'Helper' || kitDone],
+    ['Kit', p.type === 'Helper' ? 'Not required for Helpers' : kitStage(p)[0], p.type === 'Helper' || kitDone],
   ];
   const doneN = steps.filter(s => s[2]).length;
   const firstOpen = steps.findIndex(s => !s[2]);
@@ -1276,7 +1289,7 @@ PS.home = p => {
   if (as && as.status === 'SENT' && asPi && asPi.no === as.piNo && !(l && LIVE_LOAN.includes(l.status))) body += `<div class="pc" style="border:2px solid var(--red)"><div class="xs sb" style="color:var(--red)">SET UP WITH KAPSTON TEAM</div><h4 class="mt4">${as.path === 'EMI' ? 'Confirm your kit EMI' : 'Pay for your kit'}</h4>
       <div class="sm mut mt4">${asPi.no} · kit ${inr(asPi.total)}${as.path === 'EMI' ? ` · <b>${inr(as.amount)}</b> on EMI for ${as.tenure} months · down payment ${inr(r2(asPi.total - as.amount))} after approval` : ''}</div>
       <button class="btn pri block mt12" ${ca('assistOpen')}>${as.path === 'EMI' ? 'Check PI & confirm' : 'Pay ' + inr(asPi.total)}</button></div>`;
-  if (p.type !== 'Helper' && !kitDone) body += `<div class="pc" style="border:1.5px solid var(--red-b)"><div class="row"><div class="choice" style="all:unset"><span style="font-size:26px">🧰</span></div><div class="sp"><h4>Your kit</h4><div class="sm mut">${KIT_LABEL[p.kit.status]}</div></div><button class="btn pri sm" ${ca('openKit')}>${p.kit.status === 'NOT_STARTED' ? 'View' : 'Open'}</button></div></div>`;
+  if (p.type !== 'Helper' && !kitDone) body += `<div class="pc" style="border:1.5px solid var(--red-b)"><div class="row"><div class="choice" style="all:unset"><span style="font-size:26px">🧰</span></div><div class="sp"><h4>Your kit</h4><div class="sm mut">${kitStage(p)[0]}</div></div><button class="btn pri sm" ${ca('openKit')}>${p.kit.status === 'NOT_STARTED' ? 'View' : 'Open'}</button></div></div>`;
   if (p.type === 'Helper') body += `<div class="note blue">Helpers work with their Lead partner's kit, so the Kit step is not shown.</div>`;
   if (l && l.lan) {
     const c = openCycleOf(l);
@@ -1481,7 +1494,7 @@ PS.delivery = p => {
         : `<div class="note blue">Your kit is being packed at the Partner Store. ${o.src === 'EMI' ? 'Financed by ' + S.lender.name + '.' : 'Paid in full.'}<div class="mt8"><button class="btn sm" ${ca('simDispatch')}>Demo: simulate dispatch</button></div></div>`}
       <div class="pc sm"><div class="sumline"><span class="mut">PI</span><a href="#" onclick="event.preventDefault();act('showPI','${o.piNo}')">${o.piNo}</a></div>${pi?.invoiceNo ? `<div class="sumline"><span class="mut">Tax invoice</span><span class="mono">${pi.invoiceNo}</span></div>` : ''}<div class="sumline"><span class="mut">Items</span><span>${pi.lines.length}</span></div><div class="sumline"><span class="mut">Value</span><span>${inr(pi.total)}</span></div></div>`};
 };
-PS.kitdone = p => ({title: 'Your kit', sub: KIT_LABEL[p.kit.status],
+PS.kitdone = p => ({title: 'Your kit', sub: kitStage(p)[0],
   body: `<div class="pc center"><div style="font-size:44px">✅</div><h4>${p.kit.status === 'WAIVED' ? 'Kit step waived' : p.kit.status === 'ASSIGNED_OFFLINE' ? 'Kit assigned by Kapston' : 'Kit received'}</h4><div class="sm mut mt4">${esc(p.kit.path || '')}</div>
     <div class="mt12">${onboarded(p) ? bd('Onboarding complete', 'green') : bd('Waiting for BGV: ' + p.bgv, 'amber')}</div></div>
     ${activeLoan(p.id) ? `<button class="btn out block" ${ca('go', 'loan')}>Open My Kit Loan</button>` : ''}`});
@@ -1930,10 +1943,9 @@ Object.assign(ACT, {
   handOver(id) { const o = orderById(id); o.photo = samplePhoto('#E8F5E9', '📦'); deliverOrder(id, 'Business handover (photo) · ' + actor()); toast('Kit handed over · photo saved'); },
 });
 const asgRowStatus = (p, a) => {
-  if (a.mode === 'FULL') return p.kit.status === 'PAYMENT_PENDING' ? bd('Payment pending', 'amber') : kitBadge(p.kit.status);
-  if (a.status === 'SUBMITTED') { const l = loanBy(a.klr); return l ? loanBadge(l) : bd('Submitted', 'blue'); }
-  if (a.flag) return bd('Not EMI-eligible', 'red');
-  return asgReady(a) ? bd('Ready', 'green') : bd('Draft', '');
+  if (a.flag && a.status !== 'SUBMITTED') return bd('Not EMI-eligible', 'red');
+  if (a.mode === 'FULL' && p.kit.status === 'PAYMENT_PENDING') return bd('Payment pending', 'amber');
+  return kitStageBadge(p);
 };
 AP.kitob = () => {
   const tab = U.actx.tab || 'new', ed = can('kitAssist');
@@ -1975,7 +1987,7 @@ AP.kitob = () => {
       <div class="statbox" style="grid-column:span 2;padding:12px 14px"><div class="sumline"><span class="mut">Kit value (PI)</span><span>${inr(kv)}</span></div><div class="sumline"><span class="mut">Down payment (before submission)</span><span class="b">${inr(down)}</span></div><div class="sumline"><span class="mut">Loan amount</span><span>${inr(loanA)}</span></div>${c ? `<div class="sumline"><span class="mut">Indicative EMI</span><span>${inr(c.emi)} × ${b.tenure} · ≈ ${inr(c.perPayout)} per payout</span></div>` : ''}</div></div>` : ''}`;
   const ids = cand.map(p => p.id).join(',');
   const rows = cand.map(p => { const why = b.mode === 'EMI' ? emiEligibility(p, kv, kit) : null, on = b.pick.includes(p.id);
-    return `<tr><td><input type="checkbox" style="accent-color:var(--red);width:16px;height:16px" ${on ? 'checked' : ''} ${ed ? `onchange="act('kbPick','${p.id}')"` : 'disabled'}></td><td>${p.name}<div class="xs mut mono">${p.id}</div></td><td>${p.type}</td><td>${p.city}</td><td>${p.kyc ? '✓' : bd('Pending', 'amber')}</td><td>${p.bankOk ? '✓' : bd('Pending', 'amber')}</td><td>${bd(p.bgv, p.bgv === 'Clear' ? 'green' : 'amber')}</td><td>${kitBadge(p.kit.status)}</td>
+    return `<tr><td><input type="checkbox" style="accent-color:var(--red);width:16px;height:16px" ${on ? 'checked' : ''} ${ed ? `onchange="act('kbPick','${p.id}')"` : 'disabled'}></td><td>${p.name}<div class="xs mut mono">${p.id}</div></td><td>${p.type}</td><td>${p.city}</td><td>${p.kyc ? '✓' : bd('Pending', 'amber')}</td><td>${p.bankOk ? '✓' : bd('Pending', 'amber')}</td><td>${bd(p.bgv, p.bgv === 'Clear' ? 'green' : 'amber')}</td><td>${kitStageBadge(p)}</td>
       <td>${why ? `<span class="xs" style="color:var(--red)">⚠ ${esc(why)}</span><div class="xs mut">Assign full payment or remove</div>` : b.mode === 'EMI' ? bd('EMI-eligible', 'green') : '—'}</td></tr>`; });
   return head + tabs + card('1 · Kit and payment structure for this batch', form)
     + card(`2 · Partners (${b.pick.length} of ${cand.length} selected)`, tbl([`<input type="checkbox" ${b.pick.length && b.pick.length === cand.length ? 'checked' : ''} ${ed && cand.length ? `onchange="act('kbAll','${ids}')"` : 'disabled'}>`, 'Partner', 'Type', 'City', 'KYC', 'Bank', 'BGV', 'Kit step', 'EMI eligibility'], rows),
@@ -2195,7 +2207,7 @@ AP.partners = () => {
         <div class="fld"><label>Kit Step</label>${opt('fKit', 'Select Kit Step', uniq(S.partners.map(p => p.kit.status)), v => KIT_LABEL[v] || v)}</div></div>
       <div class="row mt16" style="justify-content:flex-end"><button class="btn" ${ca('aGo', 'partners')}>Clear</button><button class="btn pri">${svg('search')} Search</button></div>`)
     + `<div class="card"><div class="bdy">${tbl(['Partner code', 'Name', 'Type', 'Category', 'City', 'KYC', 'Bank', 'BGV', 'Kit step', 'Loan', 'Onboarded'], list.map(p => { const l = partnerLoan(p.id);
-  return `<tr class="clk" ${ca('aGo', 'partnerD', {pid: p.id, tab: 'kit'})}><td class="mono">${p.id}</td><td>${p.name}${p.atRisk ? ' ' + bd('At Risk', 'red') : ''}</td><td>${p.type}</td><td>${p.cat}</td><td>${p.city}</td><td>${p.kyc ? '✓' : '—'}</td><td>${p.bankOk ? '✓' : bd('Pending', 'amber')}</td><td>${bd(p.bgv, p.bgv === 'Clear' ? 'green' : 'amber')}</td><td>${kitBadge(p.kit.status)}</td><td>${l ? loanBadge(l) : '—'}</td><td>${onboarded(p) ? '✓' : '—'}</td></tr>`; }))}${list.length < 8 ? pager(list.length) : ""}</div></div>`;
+  return `<tr class="clk" ${ca('aGo', 'partnerD', {pid: p.id, tab: 'kit'})}><td class="mono">${p.id}</td><td>${p.name}${p.atRisk ? ' ' + bd('At Risk', 'red') : ''}</td><td>${p.type}</td><td>${p.cat}</td><td>${p.city}</td><td>${p.kyc ? '✓' : '—'}</td><td>${p.bankOk ? '✓' : bd('Pending', 'amber')}</td><td>${bd(p.bgv, p.bgv === 'Clear' ? 'green' : 'amber')}</td><td>${kitStageBadge(p)}</td><td>${l ? loanBadge(l) : '—'}</td><td>${onboarded(p) ? '✓' : '—'}</td></tr>`; }))}${list.length < 8 ? pager(list.length) : ""}</div></div>`;
 };
 AP.partnerD = () => {
   const p = partner(U.actx.pid); const ls = S.loans.filter(l => l.pid === p.id); const l = activeLoan(p.id) || ls.slice(-1)[0];
@@ -2207,7 +2219,7 @@ AP.partnerD = () => {
         <div class="row wrap mt12"><label class="row sm"><span class="tgl"><input type="checkbox" ${p.bankOk ? 'checked' : ''} ${can('bgv') ? `onchange="act('toggleP','${p.id}','bankOk')"` : 'disabled'}><span></span></span>Bank verified (penny-drop)</label>
         <label class="row sm"><span class="tgl"><input type="checkbox" ${p.mg ? 'checked' : ''} ${can('bgv') ? `onchange="act('toggleP','${p.id}','mg')"` : 'disabled'}><span></span></span>MG-eligible</label>
         <label class="row sm"><span class="tgl"><input type="checkbox" ${p.atRisk ? 'checked' : ''} ${can('bgv') ? `onchange="act('toggleP','${p.id}','atRisk')"` : 'disabled'}><span></span></span>At Risk flag</label></div>`)
-    : `<div class="grid2"><div>${card('Kit', `<dl class="kv"><dt>Kit status</dt><dd>${kitBadge(p.kit.status)}</dd><dt>Path</dt><dd>${esc(p.kit.path || '—')}</dd><dt>Order</dt><dd>${p.kit.orderId || '—'}</dd><dt>PIs</dt><dd>${pis.map(x => `<a href="#" onclick="event.preventDefault();act('showPI','${x.no}')">${x.no}</a> ${bd(x.status)}${x.invoiceNo ? ' · ' + x.invoiceNo : ''}`).join('<br>') || '—'}</dd><dt>Own Kit evidence</dt><dd>${oks.map(r => `<a href="#" onclick="event.preventDefault();act('viewOwnKit','${r.id}')">${r.id}</a> ${bd(r.status)}`).join('<br>') || '—'}</dd></dl>`)}
+    : `<div class="grid2"><div>${card('Kit', `<dl class="kv"><dt>Kit status</dt><dd>${kitStageBadge(p)}</dd><dt>Path</dt><dd>${esc(p.kit.path || '—')}</dd><dt>Order</dt><dd>${p.kit.orderId || '—'}</dd><dt>PIs</dt><dd>${pis.map(x => `<a href="#" onclick="event.preventDefault();act('showPI','${x.no}')">${x.no}</a> ${bd(x.status)}${x.invoiceNo ? ' · ' + x.invoiceNo : ''}`).join('<br>') || '—'}</dd><dt>Own Kit evidence</dt><dd>${oks.map(r => `<a href="#" onclick="event.preventDefault();act('viewOwnKit','${r.id}')">${r.id}</a> ${bd(r.status)}`).join('<br>') || '—'}</dd></dl>`)}
         ${card('Override history', p.kit.history.length ? tbl(['When', 'From → To', 'Reason', 'By'], p.kit.history.map(h => `<tr><td class="xs">${fmtTs(h.at)}</td><td class="xs">${h.from} → ${h.to}</td><td class="xs">${esc(h.reason)}</td><td class="xs">${h.by}</td></tr>`)) : '<div class="mut sm">No overrides</div>')}</div>
       <div>${card('Loan summary', l ? `<dl class="kv"><dt>KLR</dt><dd class="mono"><a href="#" onclick="event.preventDefault();act('aGo','appD',{klr:'${l.klr}'})">${l.klr}</a></dd><dt>Lender IDs</dt><dd class="mono">${l.lenderAppId || '—'} · ${l.lan || '—'}</dd><dt>Status</dt><dd>${loanBadge(l)}</dd>${l.lan ? `<dt>Outstanding EMIs</dt><dd>${l.schedule.filter(s => s.status !== 'Posted').length} (${inr(outstanding(l))})</dd><dt>Current cycle</dt><dd>${c ? `${monLabel(c.month)}: ${inr(c.collected)} / ${inr(c.target)}` : '—'}</dd><dt>Partner Advance</dt><dd>${inr(l.advance)}</dd>` : ''}</dl>${l.lan ? `<button class="btn sm mt12" ${ca('aGo', 'accountD', {klr: l.klr})}>Open ledgers ›</button>` : ''}` : '<div class="mut sm">No kit loan</div>')}</div></div>`);
 };
@@ -2333,7 +2345,7 @@ function renderModal() {
   if (m.type === 'bulkReject') { const n = (U.actx.sel || []).length; title = `Reject ${n} application(s)`; body = `<div class="note red xs mb12">Each rejection sends a cancel to the lender (A5) and refunds the partner's down payment.</div><div class="fld"><label>Reason (mandatory, applies to all)</label><textarea id="brReason" class="inp"></textarea></div>`; foot = `<button class="btn pri" ${ca('bulkRejectGo')}>Reject ${n}</button>`; }
   if (m.type === 'sendBack') { title = 'Send back to Ops'; body = `<div class="fld"><label>Note for Ops</label><textarea id="sbReason" class="inp"></textarea></div>`; foot = `<button class="btn pri" ${ca('sendBack', m.klr)}>Send back</button>`; }
   if (m.type === 'override') { const p = partner(m.pid); title = 'Override Kit step · ' + p.name;
-    body = `<div class="sm mb12">Current: ${kitBadge(p.kit.status)}</div>${liveLoan(p.id) ? `<div class="note red mb12">Blocked: EMI application ${liveLoan(p.id).klr} is live. Cancel it first.</div>` : ''}<div class="fld"><label>Action</label><select id="ovAct" class="inp"><option value="WAIVED">Mark Waived</option><option value="ASSIGNED_OFFLINE">Mark Assigned offline</option><option value="RESET">Reset to Not started</option></select></div><div class="fld mt12"><label>Reason (mandatory, audited)</label><textarea id="ovReason" class="inp"></textarea></div>`;
+    body = `<div class="sm mb12">Current: ${kitStageBadge(p)}</div>${liveLoan(p.id) ? `<div class="note red mb12">Blocked: EMI application ${liveLoan(p.id).klr} is live. Cancel it first.</div>` : ''}<div class="fld"><label>Action</label><select id="ovAct" class="inp"><option value="WAIVED">Mark Waived</option><option value="ASSIGNED_OFFLINE">Mark Assigned offline</option><option value="RESET">Reset to Not started</option></select></div><div class="fld mt12"><label>Reason (mandatory, audited)</label><textarea id="ovReason" class="inp"></textarea></div>`;
     foot = `<button class="btn" ${ca('closeModal')}>Cancel</button>${B('Apply override', 'pri', 'override', ca('doOverride', p.id))}`; }
   if (m.type === 'adj') { title = 'Reduce / skip EMI line · ' + partner(m.pid).name; body = `<div class="grid2"><div class="fld"><label>New EMI amount (₹, 0 = skip)</label><input id="adjAmt" class="inp" type="number" value="0" max="${m.emi}"></div><div class="fld"><label>Reason (mandatory)</label><input id="adjReason" class="inp"></div></div><div class="note mt12 xs">The reduced amount stays in the cycle target and is spread over later payouts.</div>`; foot = `<button class="btn pri" ${ca('adjEmi', m.pid)}>Apply</button>`; }
   if (m.type === 'lApprove') { const l = loanBy(m.klr); title = 'W1 APPROVED · send offer'; body = `<div class="fld"><label>Sanctioned amount (requested ${inr(l.amount)} · PI ${inr(kitValueOf(l))})</label><input id="lsAmt" class="inp" type="number" value="${l.amount}"></div><div class="xs mut mt8">Set lower than the requested loan to test a higher down payment (PI − sanctioned).</div>`; foot = `<button class="btn pri" ${ca('lsApprove', l.klr)}>Send webhook</button>`; }
@@ -2401,7 +2413,7 @@ Object.assign(ACT, {view(v) { U.view = v; }, reset() { if (confirm('Reset all pr
 function sideInfo() {
   const p = me(), l = partnerLoan(p.id);
   return `<div class="sideinfo"><div class="card"><div class="hd"><h3 class="sp">Partner on the phone</h3></div><div class="bdy"><select class="inp" onchange="act('switchPartner',this.value)">${S.partners.map(x => `<option value="${x.id}" ${x.id === p.id ? 'selected' : ''}>${x.name} · ${x.type} · ${x.cat}</option>`).join('')}</select>
-      <dl class="kv mt12" style="grid-template-columns:110px 1fr"><dt>Kit step</dt><dd>${kitBadge(p.kit.status)}</dd><dt>BGV</dt><dd>${bd(p.bgv, p.bgv === 'Clear' ? 'green' : 'amber')}</dd><dt>Bank</dt><dd>${p.bankOk ? 'Verified' : bd('Not verified', 'amber')}</dd><dt>Loan</dt><dd>${l ? loanBadge(l) + ' <span class="mono xs">' + l.klr + '</span>' : '—'}</dd><dt>Onboarded</dt><dd>${onboarded(p) ? bd('Yes', 'green') : 'No'}</dd></dl></div></div>
+      <dl class="kv mt12" style="grid-template-columns:110px 1fr"><dt>Kit step</dt><dd>${kitStageBadge(p)}</dd><dt>BGV</dt><dd>${bd(p.bgv, p.bgv === 'Clear' ? 'green' : 'amber')}</dd><dt>Bank</dt><dd>${p.bankOk ? 'Verified' : bd('Not verified', 'amber')}</dd><dt>Loan</dt><dd>${l ? loanBadge(l) + ' <span class="mono xs">' + l.klr + '</span>' : '—'}</dd><dt>Onboarded</dt><dd>${onboarded(p) ? bd('Yes', 'green') : 'No'}</dd></dl></div></div>
     <div class="card"><div class="hd"><h3>Seed partners to try</h3></div><div class="bdy tip"><ol>
       <li><b>Ravi Kumar</b>: fresh Individual, all three Kit paths open.</li><li><b>Priya Sharma</b>: Lead, BGV in progress, so loan approval is blocked.</li>
       <li><b>Suresh Reddy</b>: active loan with payouts in ${monLabel(S.cal.month)}; recovery, shortfall and MG.</li><li><b>Kiran Rao</b>: Own Kit under review.</li>
