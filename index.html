@@ -294,7 +294,7 @@ pre.json{background:#14141A;color:#E6E6EA;border-radius:10px;padding:12px;font-f
    Kapston · Partner Kit Assignment & EMI — clickable prototype
    No backend: all state lives in this page (+ localStorage).
    ========================================================= */
-const LS = 'kapston_kit_emi_proto_v7';
+const LS = 'kapston_kit_emi_proto_v8';
 let S, U;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -361,7 +361,7 @@ function seed() {
         {sku:'BTY-FAC-01',qty:1,m:true},{sku:'BTY-WAX-02',qty:1,m:true},{sku:'BTY-MAN-03',qty:1,m:true},{sku:'BTY-TRL-04',qty:1,m:false},
         {sku:'BTY-TWL-05',qty:2,m:true},{sku:'BTY-STZ-06',qty:1,m:false},{sku:'BTY-UNI-07',qty:1,m:true},{sku:'BTY-THR-08',qty:1,m:false}]},
     ],
-    lender: {name:'FinEasy Capital',code:'FINEASY',base:'https://api.fineasy.example/v1',client:'kapston-prod-01',secret:'••••••••••••3f9a',whsecret:'••••••••••••77c1',settle:{bank:'HDFC Bank',acc:'50200011223344',ifsc:'HDFC0001234',ref:'KAP-SETTLE-01'},ded:{bank:'HDFC Bank',acc:'50200099887766',ifsc:'HDFC0001234',ref:'KAP-EMIDED-01'}},
+    lender: {name:'FinEasy Capital',code:'FINEASY',short:'FINEASY CAPITAL',ho:'#1-2-3, Lender Head Office Road, Hyderabad-500016',branch:'Ameerpet Branch',place:'Hyderabad',base:'https://api.fineasy.example/v1',client:'kapston-prod-01',secret:'••••••••••••3f9a',whsecret:'••••••••••••77c1',settle:{bank:'HDFC Bank',acc:'50200011223344',ifsc:'HDFC0001234',ref:'KAP-SETTLE-01'},ded:{bank:'HDFC Bank',acc:'50200099887766',ifsc:'HDFC0001234',ref:'KAP-EMIDED-01'}},
     plans: [
       {code:'KIT6M',name:'Kit EMI Standard',tenures:[3,6,9,12],min:3000,max:60000,rate:18,noCost:false,memPct:2.5,docFee:249,procPct:2,feePayer:'Partner',from:'2026-11-01',to:'2027-03-31',active:true},
       {code:'KIT3NC',name:'No-cost EMI 3 months',tenures:[3],min:5000,max:20000,rate:0,noCost:true,memPct:0,docFee:0,procPct:2,feePayer:'Kapston',from:'2026-10-01',to:'2026-12-31',active:true},
@@ -401,6 +401,7 @@ function P(id, name, type, cat, city, state, o = {}) {
     pan: 'ABC' + 'DEFGH'[h % 5] + 'E' + pad(h % 10000, 4) + 'F', aadhaar4: pad(h % 10000, 4), dob: '199' + (h % 9) + '-0' + (1 + h % 9) + '-1' + (h % 9), gender: h % 2 ? 'M' : 'F',
     joined: '2026-11-' + pad(10 + h % 10, 2), kyc: true, bankOk: o.bankOk !== false,
     bank: {holder: name, acc: '9180100' + pad(h % 100000000, 8), ifsc: 'UTIB000' + pad(h % 10000, 4)},
+    father: ['Ramaiah','Venkatesh','Narasimha','Bheemanna','Srinivas','Krishnaiah','Mallesh'][h % 7] + ' ' + name.split(' ').slice(-1)[0], addr: 'House No ' + (1 + h % 240) + '-' + (h % 90) + ', Ward ' + (1 + h % 30), pin: ({Hyderabad:'5000', Bengaluru:'5600', Pune:'4110', Chennai:'6000'}[city] || '5000') + pad(10 + h % 80, 2), expIncome: 25000 + (h % 6) * 5000,
     kredits: {bal: o.kredits ?? (1500 + h % 2500), held: 0, txns: []},
     bgv: o.bgv || 'Clear', mg: !!o.mg, atRisk: false, active: true, reapplyAfter: null,
     kit: {status: type === 'Helper' ? 'NA' : 'NOT_STARTED', path: null, piNo: null, klr: null, orderId: null, rejectReason: null, history: []}};
@@ -1435,6 +1436,78 @@ PS.plan = p => {
    and confirms with an OTP. The signature is placed on every signature box; time, device, OTP ref and
    a hash per document are stored as the e-sign audit trail. The signed pack goes to the lender with A1.
    ========================================================= */
+/* ---------- Exact document formats (replicas of the lender's loan file) ---------- */
+function inWords(n) {
+  n = Math.round(+n || 0); if (!n) return 'Zero';
+  const a = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+  const b = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+  const two = x => x < 20 ? a[x] : b[Math.floor(x / 10)] + (x % 10 ? ' ' + a[x % 10] : '');
+  const three = x => (x >= 100 ? a[Math.floor(x / 100)] + ' hundred' + (x % 100 ? ' ' : '') : '') + (x % 100 ? two(x % 100) : '');
+  const parts = [[10000000, 'crore'], [100000, 'lakh'], [1000, 'thousand']]; let out = '';
+  for (const [v, w] of parts) if (n >= v) { out += three(Math.floor(n / v)) + ' ' + w + ' '; n %= v; }
+  return (out + (n ? three(n) : '')).trim().toLowerCase().replace(/^./, c => c.toUpperCase());
+}
+const rs = n => 'Rs. ' + Math.round(+n).toLocaleString('en-IN') + '/-';
+const dmy = s => { const d = D(s); return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + d.getFullYear(); };
+const ordDate = s => { const d = D(s), n = d.getDate(), suf = [, 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th'; return `${n}<sup>${suf}</sup> Day of ${d.toLocaleDateString('en-GB', {month: 'long'})} ${d.getFullYear()}`; };
+const BANK = () => ({name: S.lender.name, short: S.lender.short || S.lender.name, ho: S.lender.ho || 'Head Office address as configured', branch: S.lender.branch || 'Branch', place: S.lender.place || 'Hyderabad'});
+function tplData(p, a, pi) {
+  const t = asgTerms(pi, a), pl = plan(a.plan), start = addMon(S.today.slice(0, 7), 1) + '-01';
+  return {p, a, pi, t, pl, start, date: dmy(S.today), addr: `${p.addr}, ${p.city}, ${p.state}, ${p.pin}`, nameAddr: `${p.name}<br>s/o: ${p.father}, ${p.addr}, ${p.city}, ${p.state}, ${p.pin}`,
+    rate: pl.noCost ? 'No-cost' : `${pl.rate}% p.a`, emi: t.c ? Math.round(t.c.emi) : 0, items: pi.lines.map(l => l.name).join(', ')};
+}
+const pageCss = 'font-family:Tahoma,Verdana,sans-serif;font-size:11px;line-height:1.45;color:#111;background:#fff;padding:18px 18px 22px;border:1px solid #ddd;box-shadow:0 1px 3px rgba(0,0,0,.08)';
+const bankHead = () => { const B = BANK(); return `<div style="text-align:center"><div style="width:34px;height:34px;border-radius:50%;background:#eee;border:1px solid #bbb;margin:0 auto 4px;display:grid;place-items:center;font-size:9px">LOGO</div><div style="font-weight:700">${esc(B.short).toUpperCase()}</div><div>(${esc(B.name)})</div><div style="border-bottom:1.5px solid #111;padding-bottom:2px">Head Office--${esc(B.ho)}</div></div>`; };
+const kapHead = () => `<div style="text-align:right;font-weight:800;font-size:15px;color:#C62828">KAPSTON<div style="font-size:8px;font-weight:600;color:#555">Home Services Private Limited</div></div>`;
+const kapFoot = () => `<div style="border-top:1px solid #999;margin-top:14px;padding-top:4px;text-align:center;font-size:8.5px"><b>KAPSTON HOME SERVICES PRIVATE LIMITED</b><br>Registered Office: Hyderabad · Email: contact@kapston.in · Website: www.kapstonhomeservices.in<br>CIN No. U96020TS2026PTC210755</div>`;
+const tbl2 = rows => `<table style="width:100%;border-collapse:collapse;margin:6px 0">${rows.map(r => `<tr>${r.map((c, i) => `<td style="border:1px solid #333;padding:2px 5px;vertical-align:top;${i === 0 ? 'width:34px' : i === 1 ? 'width:42%' : ''}">${c}</td>`).join('')}</tr>`).join('')}</table>`;
+const sigImg = (sig, lab, w = 110) => sig ? `<div style="display:inline-block;text-align:center"><img src="${sig}" style="height:40px;max-width:${w}px"><div>${lab}</div></div>` : `<div style="display:inline-block;text-align:center"><div style="width:${w}px;height:36px;border:1.5px dashed #C62828;border-radius:4px;color:#C62828;line-height:36px;font-size:10px">✍ sign here</div><div>${lab}</div></div>`;
+function loanRows(x, full) {
+  const {p, t} = x, rows = [['Sl.No', 'Particulars', ''], ['1', 'Name &amp; Address of the Borrower', `<b>${x.nameAddr}</b>`], ['2.', 'Aadhar Card No.', `<b>XXXX XXXX ${p.aadhaar4}</b>`], ['3.', 'PAN Card No.', `<b>${p.pan}</b>`], ['4.', 'Occupation', 'GIG worker'],
+    ['5.', 'Bank Details', `Kapston Home Products Private Limited<br>${esc(S.lender.settle.bank).toUpperCase()}, A/C: ${S.lender.settle.acc}, IFSC: ${S.lender.settle.ifsc}`], ['6.', 'Income Particulars', `Expected income for the services rendered: ${rs(p.expIncome)} per Month`],
+    ['7.', 'Loan amount required', rs(t.amt)], ['8.', 'Purpose', 'To purchase equipment']];
+  if (!full) return rows.concat([['9.', 'Renewal After', `${x.a.tenure} Months`]]);
+  return rows.concat([['9', 'Repayment', `Repayable in ${x.a.tenure} EMI of ${rs(x.emi).replace('/-', '')} commences from ${dmy(x.start)}`], ['10', 'Rate of interest', `${x.rate} with monthly rests`], ['11', 'Security', `Hypothecation of Equipment with total value of ${rs(x.pi.total)} including GST`], ['12', 'Margin', `${x.t.pct}% (down payment ${rs(x.t.down)})`], ['13', 'Processing charges', x.pl.procPct + '%']]);
+}
+const TPL = {
+  VER: (x, sig) => `${kapHead()}<div style="text-align:right">Date: ${S.today}</div><p><b>Subject: Service Provider Verification Letter</b></p><p>To,<br>The Manager,<br>${esc(BANK().name)},<br>${esc(BANK().place)}.</p><p>Dear Sir/Madam,</p>
+    <p>This is to certify that Mr./Ms. <b>${esc(x.p.name)}</b> son/daughter of <b>${esc(x.p.father)}</b> has been onboarded as a service professional on the online Home Services Technology Platform of Kapston Home Services Pvt Ltd with effect from <b>${x.p.joined}</b> for rendering <b>${esc(x.p.cat)}</b> services to prospective clients registered on the platform.</p>
+    <p>We wish to inform you that the KYC documents of the above-mentioned service professional have been duly collected and verified by our background verification team. A copy of the background verification report is enclosed herewith for your reference.</p>
+    <p>As per our verification records, the current residential address of Mr./Ms. ${esc(x.p.name)} is ${esc(x.addr)}. His/Her registered mobile number is ${x.p.mobile} and email address is ${esc(x.p.email)}.</p>
+    <p><b>KYC Details:</b><br>PAN Number: ${x.p.pan}<br>Aadhaar Number: XXXX XXXX ${x.p.aadhaar4}<br>BGV Status: ${x.p.bgv === 'Clear' ? 'Verified' : esc(x.p.bgv)}<br>Passport Size Photograph enclosed: Yes</p>
+    <p>Yours sincerely,</p><div style="font-family:cursive;color:#1D2B6B;font-size:16px">K. Signatory</div><div>Authorised Signatory<br>Kapston Home Services Pvt Ltd<br>Date: ${S.today}<br>Place: Hyderabad</div>${kapFoot()}`,
+  APP: (x, sig) => `${bankHead()}<div style="text-align:center;text-decoration:underline;font-weight:700;margin:4px 0">Application for Short Term Secured loan</div>
+    <div>The Manager<br>${esc(BANK().name)}.</div><div style="text-align:right">Place: ${esc(BANK().place)}</div><div>${esc(BANK().branch)}</div><div style="text-align:right">Date: ${x.date}</div>
+    <p>Dear Sir,<br>I hereby apply for a ShortTerm loan in your Bank. I furnish below all the information required for sanctioning the facility.</p>${tbl2(loanRows(x, false))}
+    <p>I hereby declare that all the information furnished by me in this application is true and correct to the best of our knowledge and belief. I agree to abide by rules and regulations of the Bank / RBI issued from time to time.</p><div style="text-align:right">${sigImg(sig, 'Signature of applicant')}</div>
+    <div style="margin-top:8px;font-weight:700">Process notes for sanctioning of short term loan</div>${tbl2(loanRows(x, true))}
+    <div>Other conditions of the Short Term loan</div><ol style="margin:2px 0 6px 16px;padding:0"><li>Subscription to share capital: 2.5% of the sanctioned loan amount shall be deducted towards the Bank's share capital as per extant guidelines. This shall be refundable at the time of closure of loan with an option to continue shareholding in the Bank.</li><li>The amount of commission shall be routed through the account.</li><li>Recommendations: Recommended for sanction of Short Term loan of ${rs(x.t.amt)}</li></ol>
+    <div style="display:flex;justify-content:space-between"><span>Signature of processing Officer</span><span>Manager</span></div>`,
+  PN: (x, sig) => `${bankHead()}<div style="text-align:center;text-decoration:underline;font-weight:700;margin:4px 0">DEMAND PROMISSORY NOTE</div><div style="text-align:right">Place : ${esc(BANK().place)}<br><br>Date:${x.date}</div>
+    <div>${rs(x.t.amt)}</div><p style="margin:2px 0">On demand, I/We jointly and/or severally promise to pay the <b>${esc(BANK().name)}</b> or their order within their Office/Branch at ${esc(BANK().branch)} the sum of ${rs(x.t.amt)} ${inWords(x.t.amt)} rupees only for value received with interest at the rate of ${x.pl.noCost ? '0' : x.pl.rate} percent per annum with monthly rests.</p>
+    <div style="display:flex;justify-content:flex-end;gap:10px;align-items:flex-end"><div style="width:44px;height:50px;border:1px dashed #888;font-size:8px;text-align:center;padding-top:8px">Revenue<br>stamp /<br>e-stamp</div>${sigImg(sig, '1. Signature of the borrower')}</div>
+    <div>Name &amp; Address: <b>${esc(x.p.name)} &amp; Adress: s/o: ${esc(x.p.father)}, ${esc(x.p.addr)}, ${esc(x.p.city)}, ${esc(x.p.state)}, ${x.p.pin}</b></div><div style="border-top:1px dashed #333;margin:6px 0"></div>
+    <div style="text-align:center;text-decoration:underline;font-weight:700">Hypothecation Agreement</div>
+    <p style="margin:2px 0">This deed of hypothecation is executed on this ${ordDate(S.today)} in favor of <b>${esc(BANK().name)}</b> at its branches ${esc(BANK().branch)}, ${esc(BANK().place)} by Mr /Mrs <b>${esc(x.p.name)} &amp; Adress: s/o: ${esc(x.p.father)}, ${esc(x.p.addr)}, ${esc(x.p.city)}, ${esc(x.p.state)}, ${x.p.pin}</b></p>
+    <div style="font-weight:700;border-bottom:1px solid #333">Details of Equipments to be hypothecated to the Bank :</div><div style="display:flex;justify-content:space-between"><span>Item-wise details &nbsp; ${esc(x.items)}</span><span>Value</span></div><div>in ${rs(x.pi.total).replace('/-', '.00/-')}</div>
+    <div style="border-top:1px solid #333;margin-top:4px;padding-top:2px;padding-left:40px">Schedule of Repayment</div>
+    ${tbl2([['1', 'Amount of loan', rs(x.t.amt)], ['2', 'Total period of repayment', x.a.tenure + ' months'], ['3', 'Repayment Schedule', `Repayable in ${x.a.tenure} EMI of ${rs(x.emi)} Commences from date ${dmy(x.start)}`], ['4', 'Security', `Hypothecation of Equipment with total value of ${rs(x.pi.total)}`], ['5', 'Margin', `${x.t.pct}%`], ['6', 'Rate of interest', x.rate], ['7', 'Processing charges', `${x.pl.procPct}% on loan amount`]])}
+    <div>All other terms and conditions applicable as per RBI Guidelines from time to time.</div><div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:6px"><span>Authorized Signatory of the Bank</span>${sigImg(sig, 'Signature of the Borrower')}</div>`,
+  SAN: (x, sig) => `<div style="display:flex;justify-content:space-between"><span>Sanctioned Short Term loan of ${rs(x.t.amt)}</span><span>Repayable in ${x.a.tenure} EMI @ ${x.pl.noCost ? '0.00' : x.pl.rate.toFixed(2)}% p.a</span></div><div style="text-align:right">Managing Director/CEO</div><p style="margin:2px 0">The loans under this scheme is sanctioned with the approval of Board of Management and be placed before the BoM for their ratification.</p>
+    ${bankHead()}<div style="display:flex;justify-content:space-between;margin-top:6px"><span>Sanction letter of Short Term loan:<br>&nbsp;&nbsp;&nbsp;&nbsp;${x.date}</span><span>Date:</span></div><div style="border-top:1px solid #333">To<br>Mr. <b>${esc(x.p.name)}</b></div>
+    <p style="margin:2px 0">We are pleased to inform you that a Short Term loan of ${rs(x.t.amt).replace('/-', '.00/-')} is sanctioned to you as per the details furnished hereunder:</p>${tbl2(loanRows(x, true))}
+    <div>Other conditions of the loan.</div><ol style="margin:2px 0 6px 16px;padding:0"><li>Subscription to share capital: 2.5% of the sanctioned loan amount shall be deducted towards the Bank's share capital as per extant guidelines. This shall be refundable at the time of closure of loan with an option to continue shareholding in the Bank.</li><li>The invoice shall be in the name of ${esc(BANK().name)} a/c with borrower name.</li><li>The borrower or execute necessary documents in accordance with the rules of the Bank.</li><li>Borrower is requested to indicate his or her agreement to the terms of sanction by signing a duplicate copy of this sanction letter while executing loan documents.</li></ol>
+    <div style="display:flex;justify-content:space-between;align-items:flex-end">${sigImg(sig, 'Accepted: Signature of the Borrower')}<span>Manager</span></div>`,
+  GST: (x, sig) => `<div style="text-align:center;font-weight:700;margin-bottom:8px">Declaration</div><div>Date: ${x.date}</div><p>To,<br>M/s. Kapston Home Services Private Limited,</p>
+    <p>I/We ${esc(x.p.name)}, do hereby declare that I/we am/are not liable to obtain registration as a normal taxpayer or composition or as a casual/non-resident taxable person in accordance with section 22 or 24(i)/(ii) respectively of the Central Goods and Services Tax Act, 2017.</p>
+    <p>Further, I/We also declare that whenever I/we become liable to get registered under GST, I/We would obtain registration.</p><p>We would bear any penalty and/or face any legal action taken by authorities due to non-compliance with registration and related provisions of the GST law.</p>
+    <div>Signature: ${sigImg(sig, '')}</div><div>Date: ${x.date}</div>`,
+};
+function exactDoc(d, p, a, pi, sig) {
+  const f = TPL[d.id]; if (!f) return null;
+  return `<div style="${pageCss}">${f(tplData(p, a, pi), d.id === 'VER' ? null : sig)}</div>`;
+}
+
 const LOAN_DOCS = [
   {id: 'VER', t: 'Service provider verification letter', by: 'Kapston', sigs: 0, d: 'Issued and signed by Kapston: confirms onboarding, KYC and BGV.'},
   {id: 'APP', t: 'Application for short-term loan', sigs: 1, d: 'Borrower details, occupation, income, loan amount, purpose, repayment.'},
@@ -1481,12 +1554,14 @@ function docFields(id, p, a, pi) {
   }[id];
 }
 function docHtml(d, p, a, pi, sig) {
+  const ex = exactDoc(d, p, a, pi, sig);
+  if (ex) return ex + (sig && d.sigs ? `<div class="xs mut mt4">E-signed ${fmtTs(a.esign.at)} · OTP ref ${a.esign.otpRef} · doc hash ${a.esign.hash[d.id]}</div>` : '');
   const f = docFields(d.id, p, a, pi);
   const box = (lab) => sig ? `<div style="display:inline-block;text-align:center;margin:6px 10px 0 0"><img src="${sig}" style="height:46px;border-bottom:1px solid #999"><div class="xs mut">${lab}</div></div>`
     : `<div style="display:inline-block;width:130px;height:46px;border:1.5px dashed var(--red);border-radius:6px;margin:6px 10px 0 0;text-align:center;line-height:46px" class="xs" ><span style="color:var(--red)">✍ ${lab}</span></div>`;
   const labs = d.id === 'KYC' ? ['PAN', 'Aadhaar front', 'Aadhaar back'] : d.id === 'SPC' ? ['Specimen 1', 'Specimen 2'] : ['Signature of borrower'];
   return `<div style="border:1px solid var(--line);border-radius:10px;padding:12px;background:#fff">
-    <div class="xs mut sb">${d.by === 'Kapston' ? 'KAPSTON HOME SERVICES PVT LTD' : esc(S.lender.name).toUpperCase()}</div><div class="b mt4">${esc(d.t)}</div><div class="xs mut mb8">${esc(d.d)}</div>
+    <div class="xs mut sb">${d.by === 'Kapston' ? 'KAPSTON HOME SERVICES PVT LTD' : esc(S.lender.name).toUpperCase()}</div><div class="xs" style="color:var(--amber)">Bank's pre-printed form: exact layout renders once the blank template is uploaded</div><div class="b mt4">${esc(d.t)}</div><div class="xs mut mb8">${esc(d.d)}</div>
     ${f.map(([k, v]) => `<div class="sumline xs"><span class="mut">${k}</span><span style="text-align:right;max-width:60%">${esc(v)}</span></div>`).join('')}
     <div class="mt8">${d.sigs ? labs.map(box).join('') : `<div class="xs" style="color:var(--green)">✓ Signed by Kapston (authorised signatory)</div>`}</div>
     ${sig && d.sigs ? `<div class="xs mut mt4">E-signed ${fmtTs(a.esign.at)} · OTP ref ${a.esign.otpRef} · doc hash ${a.esign.hash[d.id]}</div>` : ''}</div>`;
@@ -1846,7 +1921,7 @@ Object.assign(ACT, {
   toggleP(pid, f) { const p = partner(pid); p[f] = !p[f]; audit(pid, f + ' → ' + p[f]); },
   doOverride(pid) { const a = val('ovAct'), r = val('ovReason'); if (!r) return 'Reason is mandatory'; const e = overrideKit(pid, a, r); if (e) return e; U.modal = null; toast('Kit step overridden'); },
   /* config */
-  saveLender() { const L = S.lender; ['name', 'code', 'base', 'client'].forEach(f => { const v = val('ld_' + f); if (v) L[f] = v; }); const sec = val('ld_secret'); if (sec) L.secret = '••••••••••••' + sec.slice(-4); const ws = val('ld_ws'); if (ws) L.whsecret = '••••••••••••' + ws.slice(-4); L.ded = L.ded || {}; L.ded.bank = val('ld_dbank'); L.ded.acc = val('ld_dacc'); L.ded.ifsc = val('ld_difsc'); L.settle.bank = val('ld_bank'); L.settle.acc = val('ld_acc'); L.settle.ifsc = val('ld_ifsc'); audit('Lender ' + L.code, 'Updated'); toast('Lender saved (secrets encrypted & masked)'); },
+  saveLender() { const L = S.lender; ['name', 'code', 'base', 'client'].forEach(f => { const v = val('ld_' + f); if (v) L[f] = v; }); const sec = val('ld_secret'); if (sec) L.secret = '••••••••••••' + sec.slice(-4); const ws = val('ld_ws'); if (ws) L.whsecret = '••••••••••••' + ws.slice(-4); ['short', 'ho', 'branch', 'place'].forEach(k => { const v = val('ld_' + k); if (v) L[k] = v; }); L.ded = L.ded || {}; L.ded.bank = val('ld_dbank'); L.ded.acc = val('ld_dacc'); L.ded.ifsc = val('ld_difsc'); L.settle.bank = val('ld_bank'); L.settle.acc = val('ld_acc'); L.settle.ifsc = val('ld_ifsc'); audit('Lender ' + L.code, 'Updated'); toast('Lender saved (secrets encrypted & masked)'); },
   editPlan(code) { U.modal = {type: 'plan', p: code ? clone(plan(code)) : {code: '', name: '', tenures: [6], min: 3000, max: 50000, rate: 18, noCost: false, memPct: 2.5, docFee: 249, procPct: 2, feePayer: 'Partner', from: S.today, to: addDays(S.today, 120), active: true}, isNew: !code}; },
   planTen(t) { const p = U.modal.p; p.tenures = p.tenures.includes(t) ? p.tenures.filter(x => x !== t) : [...p.tenures, t].sort((a, b) => a - b); },
   savePlan() {
@@ -2413,7 +2488,7 @@ AP.partnerD = () => {
 AP.lender = () => {
   const L = S.lender, ed = can('finCfg'), dis = ed ? '' : 'disabled';
   const f = (id, lab, v, t = 'text') => `<div class="fld"><label>${lab}</label><input id="ld_${id}" class="inp" type="${t}" value="${esc(v)}" ${dis}></div>`;
-  return ph('Lender & EMI Plan configuration', 'Finance') + card('Lender', `<div class="grid3">${f('name', 'Lender name', L.name)}${f('code', 'Lender code', L.code)}${f('base', 'API base URL', L.base)}${f('client', 'Client ID', L.client)}<div class="fld"><label>Client secret</label><input id="ld_secret" class="inp" type="password" placeholder="${L.secret}" ${dis}></div><div class="fld"><label>Webhook secret</label><input id="ld_ws" class="inp" type="password" placeholder="${L.whsecret}" ${dis}></div>${f('bank', 'Merchant settlement bank (Kapston)', L.settle.bank)}${f('acc', 'Account no.', L.settle.acc)}${f('ifsc', 'IFSC', L.settle.ifsc)}</div><div class="b sm mt12 mb8">Kapston EMI Deduction Account</div><div class="xs mut mb8">Receives the Kit EMI amount from every payout and the month-end shortfall; the bank debits it using the partner-wise breakup posted to the EMI app (A7).</div><div class="grid3">${f('dbank', 'Bank', (L.ded || {}).bank || '')}${f('dacc', 'Account no.', (L.ded || {}).acc || '')}${f('difsc', 'IFSC', (L.ded || {}).ifsc || '')}</div><div class="row mt12"><span class="xs mut sp">Secrets are stored encrypted and masked after save. OAuth 2.0 client credentials · TLS 1.2+ · webhooks HMAC-SHA256 (X-Signature, 5 min window).</span>${B('Save lender', 'pri', 'finCfg', ca('saveLender'))}</div>`)
+  return ph('Lender & EMI Plan configuration', 'Finance') + card('Lender', `<div class="grid3">${f('name', 'Lender name', L.name)}${f('code', 'Lender code', L.code)}${f('base', 'API base URL', L.base)}${f('client', 'Client ID', L.client)}<div class="fld"><label>Client secret</label><input id="ld_secret" class="inp" type="password" placeholder="${L.secret}" ${dis}></div><div class="fld"><label>Webhook secret</label><input id="ld_ws" class="inp" type="password" placeholder="${L.whsecret}" ${dis}></div>${f('bank', 'Merchant settlement bank (Kapston)', L.settle.bank)}${f('acc', 'Account no.', L.settle.acc)}${f('ifsc', 'IFSC', L.settle.ifsc)}</div><div class="b sm mt12 mb8">Loan document header (printed on the loan file)</div><div class="grid4">${f('short', 'Short name', L.short || '')}${f('ho', 'Head office address', L.ho || '')}${f('branch', 'Branch', L.branch || '')}${f('place', 'Place', L.place || '')}</div><div class="b sm mt12 mb8">Kapston EMI Deduction Account</div><div class="xs mut mb8">Receives the Kit EMI amount from every payout and the month-end shortfall; the bank debits it using the partner-wise breakup posted to the EMI app (A7).</div><div class="grid3">${f('dbank', 'Bank', (L.ded || {}).bank || '')}${f('dacc', 'Account no.', (L.ded || {}).acc || '')}${f('difsc', 'IFSC', (L.ded || {}).ifsc || '')}</div><div class="row mt12"><span class="xs mut sp">Secrets are stored encrypted and masked after save. OAuth 2.0 client credentials · TLS 1.2+ · webhooks HMAC-SHA256 (X-Signature, 5 min window).</span>${B('Save lender', 'pri', 'finCfg', ca('saveLender'))}</div>`)
     + card('EMI plans', tbl(['Code', 'Plan', 'Tenures', '#Kit value range', 'Interest', 'Fees', 'Fee payer', 'Valid', 'Active', ''], S.plans.map(p => `<tr><td class="mono">${p.code}</td><td>${esc(p.name)}</td><td>${p.tenures.join(', ')} m</td><td class="num">${inr(p.min)} – ${inr(p.max)}</td><td>${p.noCost ? bd('No-cost', 'green') : p.rate + '% p.a.'}</td><td class="xs">mem ${p.memPct}% · doc ${inr(p.docFee)} · proc ${p.procPct}% + GST</td><td>${p.feePayer}</td><td class="xs">${fmtD(p.from)} → ${fmtD(p.to)}</td><td><label class="tgl"><input type="checkbox" ${p.active ? 'checked' : ''} ${ed ? `onchange="act('planActive','${p.code}')"` : 'disabled'}><span></span></label></td><td>${B('Edit', 'sm', 'finCfg', ca('editPlan', p.code))}</td></tr>`)), B('＋ Add plan', 'sm', 'finCfg', ca('editPlan', '')))
     + `<div class="note blue">The app shows an indicative EMI from this config; the binding EMI is always the one the lender returns in its offer.</div>`;
 };
