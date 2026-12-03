@@ -530,7 +530,7 @@ const onboarded = p => p.type !== 'Helper' ? (p.bgv === 'Clear' && ['KIT_DELIVER
 /* ---------------- logging ---------------- */
 function note(pid, title, body, go) { S.notes.unshift({id: nx('ntf'), pid, title, body, at: nowTs(), read: false, go: go || null}); }
 function alertA(to, text) { S.alerts.unshift({id: nx('ntf'), to, text, at: nowTs(), read: false}); }
-function audit(entity, action, reason) { S.audit.unshift({id: nx('aud'), entity, action, by: actor(), reason: reason || '', at: nowTs()}); }
+function audit(entity, action, reason) { S.audit.unshift({id: nx('aud'), entity, action, by: actor(), role: (typeof U !== 'undefined' && U) ? (U.view === 'partner' ? 'Partner' : U.role) : 'System', reason: reason || (typeof U !== 'undefined' && U && U.lastReason) || '', at: nowTs()}); }
 function actor() { return U?.view === 'partner' ? 'Partner' : (U?.role === 'EMI Approver' ? U.approverUser : (USERS[U?.role] || 'System')); }
 function api(code, endpoint, klr, req, res, httpStatus = 200) {
   const dir = code.startsWith('W') ? 'in' : 'out';
@@ -1979,6 +1979,12 @@ function navCount(k) {
   return 0;
 }
 function aGo(page, ctx) { U.admin = page; U.actx = ctx || {}; window.scrollTo(0, 0); }
+/* Every manual decision that changes money, kit or loan state asks for a reason; the reason is stored with the audit entry */
+const REASON_TITLES = {kbToFull: 'Switch to Kit with full payment', kbRemove: 'Remove partner from batch', kbCash: 'Move to cash purchase after loan rejection', kbDeclined: 'Partner declined · refund Kredits', cancelApp: 'Cancel EMI application', okApprove: 'Approve Own Kit (waive kit step)', releaseHold: 'Release disbursal hold', setBgvR: 'Change BGV status', toggleBank: 'Change bank verification'};
+Object.assign(ACT, {
+  needReason(action, ...args) { U.modal = {type: 'reason', action, args}; },
+  reasonGo() { const r = val('rsnText'), m = U.modal; if (!r || r.length < 5) return 'Enter a reason (at least 5 characters)'; U.modal = null; U.lastReason = r; const e = ACT[m.action](...m.args, r); U.lastReason = null; return e; },
+});
 Object.assign(ACT, {
   aGo, aTab(t) { U.actx.tab = t; },
   navT(g) { U.navOpen = U.navOpen || {}; U.navOpen[g] = !navGroupOpen(g); },
@@ -2007,7 +2013,7 @@ Object.assign(ACT, {
   skuActive(code) { const s = sku(code); s.active = !s.active; audit(code, 'Partner Purchase Active → ' + (s.active ? 'Yes' : 'No')); },
   /* own kit / orders */
   viewOwnKit(id) { U.modal = {type: 'ownKit', id}; },
-  okApprove(id) { decideOwnKit(id, true, ''); U.modal = null; },
+  okApprove(id, reason) { decideOwnKit(id, true, reason || 'Approved'); U.modal = null; },
   okReject(id) { const r = val('okReason'); if (!r) return 'Reason is mandatory'; decideOwnKit(id, false, r); U.modal = null; },
   dispatch(id) { dispatchOrder(id); },
   markDelivered(id) { ACT.handOver(id); },
@@ -2025,9 +2031,9 @@ Object.assign(ACT, {
   rejectApp(klr) { const r = val('rjReason'); if (!r) return 'Reason is mandatory'; rejectLoan(klr, r); U.modal = null; },
   sendBack(klr) { const r = val('sbReason'); if (!r) return 'Add a note for Ops'; const l = loanBy(klr); l.sentBack = r; audit(klr, 'Sent back to Ops', r); alertA('Ops', `${klr} sent back by ${U.approverUser}: ${r}`); U.modal = null; },
   poll(klr) { const l = loanBy(klr); api('A6', `GET /loan-applications/${l.lenderAppId}`, klr, {}, {status: l.lenderStatus, polled_at: nowTs()}); },
-  cancelApp(klr) { cancelLoan(loanBy(klr), 'Cancelled by Ops', 'CANCELLED'); },
+  cancelApp(klr, reason) { cancelLoan(loanBy(klr), 'Cancelled by Ops: ' + reason, 'CANCELLED'); audit(klr, 'EMI application cancelled', reason); },
   expirePI(no) { expirePI(no); },
-  releaseHold(klr) { releaseKit(loanBy(klr)); audit(klr, 'Hold released by Finance'); },
+  releaseHold(klr, reason) { releaseKit(loanBy(klr)); audit(klr, 'Hold released by Finance', reason); },
   /* partners */
   setBgv(pid, v) { partner(pid).bgv = v; goLiveDeduct(partner(pid)); audit(pid, 'BGV (SpringVerify) → ' + v); note(pid, 'Background verification: ' + v, v === 'Clear' ? 'BGV cleared.' : 'BGV status updated.'); },
   toggleP(pid, f) { const p = partner(pid); p[f] = !p[f]; audit(pid, f + ' → ' + p[f]); },
@@ -2278,11 +2284,11 @@ Object.assign(ACT, {
   kbDownSave() { const pid = U.modal.pid, p = partner(pid), a = asg(p), top = +val('kbdTop') || 0;
     if (top > 0) { const ref = val('kbdRef'); if (!ref) return 'Enter the top-up payment reference'; krTopup(pid, top, val('kbdMethod') + ' at centre', ref); }
     const e = holdDown(pid, actor()); if (e) return e; U.modal = null; toast('Down payment held in Kredits'); },
-  kbCash(pid) { const p = partner(pid), a = asg(p); a.mode = 'FULL'; a.flag = null; a.status = 'CASH_OFFERED'; p.kit.status = 'PAYMENT_PENDING'; p.kit.path = 'Full payment (after loan rejection)';
+  kbCash(pid, reason) { const p = partner(pid), a = asg(p); a.mode = 'FULL'; a.flag = null; a.status = 'CASH_OFFERED'; p.kit.status = 'PAYMENT_PENDING'; p.kit.path = 'Full payment (after loan rejection)';
     const pi = currentPI(p), due = r2(pi.total - (a.dp?.status === 'HELD' ? a.dp.amount : 0));
     note(pid, 'Buy your kit with cash', `Your EMI was not approved. Pay ${inr(due)} — your ${inr(a.dp?.amount || 0)} Kredits down payment counts toward the kit.`, 'kit');
     audit(pid, 'Loan rejected → partner moved to cash purchase'); toast('Partner moved to cash purchase'); },
-  kbDeclined(pid) { const p = partner(pid), a = asg(p); releaseDown(p, 'Partner declined cash purchase after loan rejection'); const pi = currentPI(p); if (pi) pi.status = 'Cancelled';
+  kbDeclined(pid, reason) { const p = partner(pid), a = asg(p); releaseDown(p, 'Partner declined cash purchase after loan rejection'); const pi = currentPI(p); if (pi) pi.status = 'Cancelled';
     a.removed = true; a.status = 'DECLINED'; p.kit.status = 'NOT_STARTED'; p.kit.piNo = null; p.kit.path = null;
     audit(pid, 'Partner declined cash purchase · DP Kredits refunded'); toast('Kredits refunded · kit assignment closed'); },
   kbTerms(pid) { const a = asg(partner(pid)); U.modal = {type: 'kbTerms', pid, tenure: a.tenure, down: a.down}; },
@@ -2296,8 +2302,8 @@ Object.assign(ACT, {
     a.tenure = t; a.down = d; a.custom = r;
     audit(p.id, `Custom terms: ${t} m, down payment ${inr(d)}`, r); U.modal = null; toast('Custom terms saved');
   },
-  kbToFull(pid) { const p = partner(pid), a = asg(p); if (a.downPaid) return 'Refund the down payment first'; a.mode = 'FULL'; a.flag = null; p.kit.status = 'PAYMENT_PENDING'; p.kit.path = 'Full payment'; audit(pid, 'Switched to Kit with full payment'); note(pid, 'Kit payment option changed', 'Your kit is now on full payment.', 'kit'); },
-  kbRemove(pid) { const p = partner(pid), a = asg(p); if (a.downPaid) return 'Refund the down payment first'; const pi = currentPI(p); if (pi) pi.status = 'Cancelled'; p.kit.assign = null; p.kit.status = 'NOT_STARTED'; p.kit.piNo = null; p.kit.path = null; audit(pid, 'Removed from batch ' + a.batch); },
+  kbToFull(pid, reason) { const p = partner(pid), a = asg(p); if (a.downPaid) return 'Refund the down payment first'; a.mode = 'FULL'; a.flag = null; p.kit.status = 'PAYMENT_PENDING'; p.kit.path = 'Full payment'; audit(pid, 'Switched to Kit with full payment'); note(pid, 'Kit payment option changed', 'Your kit is now on full payment.', 'kit'); },
+  kbRemove(pid, reason) { const p = partner(pid), a = asg(p); if (a.downPaid) return 'Refund the down payment first'; const pi = currentPI(p); if (pi) pi.status = 'Cancelled'; p.kit.assign = null; p.kit.status = 'NOT_STARTED'; p.kit.piNo = null; p.kit.path = null; audit(pid, 'Removed from batch ' + a.batch); },
   kbKit(pid) { const p = partner(pid), a = asg(p), pi = currentPI(p); if (!canModKit(p, a)) return 'Application already submitted; cancel it first'; U.modal = {type: 'kbKit', pid, sel: pi.lines.map(l => l.sku)}; },
   kbKitItem(code) { const m = U.modal; m.sel = m.sel.includes(code) ? m.sel.filter(x => x !== code) : [...m.sel, code]; },
   kbKitSave() { const r = val('kbkReason'); if (!r) return 'Reason is mandatory'; const e = asgModify(U.modal.pid, U.modal.sel, r); if (e) return e; U.modal = null; toast('Kit modified · new PI generated · partner notified'); },
@@ -2341,7 +2347,7 @@ AP.kitob = () => {
         : a.status === 'SUBMITTED' ? `<span class="xs mut">Form ✓ · Statement ✓ · Down ✓</span>${l && l.status === 'INFO_REQUIRED' ? `<div class="mt4">${(l.infoReq || []).map(d => B('Upload ' + d, 'sm pri', 'kitAssist', ca('bizUpload', l.klr, d))).join(' ')}</div>` : ''}`
         : `<div class="row wrap" style="gap:4px">${a.esign ? `${bd('✓ Docs e-signed', 'green')}<button class="btn sm ghost" ${ca('esViewAdmin', p.id)}>View pack</button>` : a.form ? bd('✓ Form signed (paper)', 'green') : `${B('Send e-sign link', 'sm', 'kitAssist', ca('esSendLink', p.id))}${a.esLink ? '<span class="xs mut">link sent</span>' : ''}${B('Paper signed', 'sm ghost', 'kitAssist', ca('kbCheck', p.id, 'form'))}`}${a.stmt ? bd('✓ Bank statement', 'green') : B('Upload statement', 'sm', 'kitAssist', ca('kbCheck', p.id, 'stmt'))}${a.downPaid ? bd('✓ DP held (Kredits)', 'green') : B('Hold DP in Kredits', 'sm', 'kitAssist', ca('kbDown', p.id))}</div>`;
       const failed = a.status === 'LOAN_FAILED';
-      const actions = failed ? `${B('Partner buys on cash', 'sm pri', 'kitAssist', ca('kbCash', p.id))} ${B('Declined · refund Kredits', 'sm out', 'kitAssist', ca('kbDeclined', p.id))}` : open ? `${B('Modify kit', 'sm ghost', 'kitAssist', ca('kbKit', p.id))}${a.mode === 'EMI' ? B('Edit terms', 'sm ghost', 'kitAssist', ca('kbTerms', p.id)) + B('Switch to full', 'sm ghost', 'kitAssist', ca('kbToFull', p.id)) : ''}${B('Remove', 'sm ghost', 'kitAssist', ca('kbRemove', p.id))}` : (l ? `<button class="btn sm ghost" ${ca('aGo', 'appD', {klr: l.klr})}>${l.klr} ›</button>` : '');
+      const actions = failed ? `${B('Partner buys on cash', 'sm pri', 'kitAssist', ca('needReason', 'kbCash', p.id))} ${B('Declined · refund Kredits', 'sm out', 'kitAssist', ca('needReason', 'kbDeclined', p.id))}` : open ? `${B('Modify kit', 'sm ghost', 'kitAssist', ca('kbKit', p.id))}${a.mode === 'EMI' ? B('Edit terms', 'sm ghost', 'kitAssist', ca('kbTerms', p.id)) + B('Switch to full', 'sm ghost', 'kitAssist', ca('needReason', 'kbToFull', p.id)) : ''}${B('Remove', 'sm ghost', 'kitAssist', ca('needReason', 'kbRemove', p.id))}` : (l ? `<button class="btn sm ghost" ${ca('aGo', 'appD', {klr: l.klr})}>${l.klr} ›</button>` : '');
       return `<tr><td>${p.name}<div class="xs mut mono">${p.id}</div></td><td class="mono xs">${a.batch}</td><td>${esc(kit.name)}<div class="xs"><a href="#" onclick="event.preventDefault();act('showPI','${a.piNo}')">${a.piNo}</a></div></td><td class="num">${pi ? inr(pi.total) : '—'}</td>
         <td>${a.mode === 'EMI' ? bd('EMI', 'blue') : bd('Full', 'purple')}${a.custom ? `<div class="mt4">${bd('Custom terms', 'amber')}</div>` : ''}${(a.partnerEdits || []).length ? `<div class="mt4" title="${esc(a.partnerEdits.map(e => fmtTs(e.at) + ': ' + inr(e.from) + ' → ' + inr(e.to)).join(' | '))}">${bd('Kit modified', 'blue')}</div>` : ''}${a.flag ? `<div class="xs" style="color:var(--red);max-width:180px">⚠ ${esc(a.flag)}</div>` : ''}</td>
         <td>${t ? `${a.tenure} m · down <b>${inr(t.down)}</b> (${t.pct}%)<div class="xs mut">Loan ${inr(t.amt)} · EMI ≈ ${t.c ? inr(t.c.emi) : '—'}</div>` : '—'}</td>
@@ -2427,10 +2433,10 @@ AP.appD = () => {
       ${p.bgv !== 'Clear' ? `<div class="note red mt8">BGV pending — Approve is disabled until SpringVerify returns Clear.</div>` : err ? `<div class="note mt8 row wrap"><span class="sp">${isApprover ? esc(err) : `Approval L${l.level} needs an EMI Approver.`}</span>${nextApprovers(l).map(u => `<button class="btn sm" ${ca('asUser', 'EMI Approver|' + u)}>Switch to ${esc(u)} (L${l.level})</button>`).join('')}</div>` : ''}` : '';
   return `<div class="mb12"><a href="#" onclick="event.preventDefault();act('aGo','apps')">‹ Loan Applications</a></div>`
     + ph(`${l.klr} ${loanBadge(l)}`, `${p.name} · ${p.id} · Lender application ${l.lenderAppId || '—'}${l.lan ? ' · LAN ' + l.lan : ''}`,
-      `<div class="row">${B('Poll lender (A6)', 'sm', 'cancelApp', ca('poll', l.klr))}${LIVE_LOAN.includes(l.status) ? B('Cancel application', 'sm out', 'cancelApp', ca('cancelApp', l.klr)) : ''}${l.lan ? `<button class="btn sm" ${ca('aGo', 'accountD', {klr: l.klr})}>Loan account ›</button>` : ''}</div>`)
+      `<div class="row">${B('Poll lender (A6)', 'sm', 'cancelApp', ca('poll', l.klr))}${LIVE_LOAN.includes(l.status) ? B('Cancel application', 'sm out', 'cancelApp', ca('needReason', 'cancelApp', l.klr)) : ''}${l.lan ? `<button class="btn sm" ${ca('aGo', 'accountD', {klr: l.klr})}>Loan account ›</button>` : ''}</div>`)
     + (pending ? card(`Kapston approval · L${l.level} of ${S.approver.levels}`, actions, `<span class="xs mut">SLA ${S.approver.sla} h · ${slaLeft(l)}</span>`) : '')
     + (l.status === 'INFO_REQUIRED' ? card('Lender needs documents', `<div class="row wrap">${(l.infoReq || []).map(d => B('Upload ' + esc(d) + ' (A2)', 'pri sm', 'kitAssist', ca('bizUpload', l.klr, d))).join(' ')}</div><div class="xs mut mt8">The Business team uploads; the partner sees "Kapston team is updating your documents".</div>`) : '')
-    + (l.hold ? card('Disbursal mismatch', `<div class="note red mb8">Net credited ${inr(l.net)} differs from approved ${inr(l.disbursed)}. Kit order is on hold.</div>${B('Release hold & create kit order', 'pri', 'hold', ca('releaseHold', l.klr))}`) : '')
+    + (l.hold ? card('Disbursal mismatch', `<div class="note red mb8">Net credited ${inr(l.net)} differs from approved ${inr(l.disbursed)}. Kit order is on hold.</div>${B('Release hold & create kit order', 'pri', 'hold', ca('needReason', 'releaseHold', l.klr))}`) : '')
     + `<div class="grid2"><div>${card('Application', `<dl class="kv"><dt>Partner</dt><dd>${p.name} (${p.type}, ${p.cat}, ${p.city})</dd><dt>BGV</dt><dd>${bd(p.bgv, p.bgv === 'Clear' ? 'green' : 'amber')}</dd><dt>Plan</dt><dd>${plan(l.plan).name} · ${l.tenure} months</dd><dt>Channel</dt><dd>${l.batch ? bd(l.channel, "purple") : esc(l.channel || "Self-serve (Partner app)")}${l.custom ? ' ' + bd('Custom terms', 'amber') + `<div class="xs mut">${esc(l.custom)}</div>` : ''}</dd><dt>Loan requested</dt><dd>${inr(l.amount)} (${Math.round(l.amount / kitValueOf(l) * 100)}% of PI, max ${MAX_LOAN_PCT}%)</dd><dt>Down payment</dt><dd>${inr(downDue(l))} ${downCell(l)}</dd><dt>Kit value (PI)</dt><dd>${inr(kitValueOf(l))} · <a href="#" onclick="event.preventDefault();act('showPI','${pi.no}')">${pi.no}</a> ${bd(pi.status)}</dd><dt>Submitted</dt><dd>${fmtTs(l.created)}</dd><dt>Lender remarks</dt><dd>${esc(l.remarks) || '—'}</dd>${l.sentBack ? `<dt>Sent back</dt><dd>${esc(l.sentBack)}</dd>` : ''}</dl>
           ${pi.status === 'Active' ? `<div class="mt12">${B('Demo: expire PI', 'sm ghost', 'cancelApp', ca('expirePI', pi.no))}</div>` : ''}`)}
         ${card('Documents sent & consents', `<div class="row wrap mb12">${l.docs.map(d => bd(d === 'AADHAAR_MASKED' ? 'Aadhaar (masked ••' + p.aadhaar4 + ')' : d, 'blue')).join('')}</div>${tbl(['Consent', 'Accepted at', 'IP', 'App version'], l.consents.map(c => `<tr><td class="xs mono">${c.type}</td><td class="xs">${fmtTs(c.accepted_at)}</td><td class="xs mono">${c.ip}</td><td class="xs">${c.app_version}</td></tr>`))}`)}</div>
@@ -2659,7 +2665,16 @@ function reportData(tab) {
   return {head: ['Time', 'Code', 'Issue', 'KLR', 'HTTP'], rows: ex};
 }
 AP.apilog = () => ph('API & Webhook Log', 'Every request/response stored (masked PII). 8 lender APIs (A1–A8), 6 webhooks (W1–W6).') + `<div class="card">${tbl(['Time', 'Code', 'Direction', 'Endpoint / event', 'KLR', 'HTTP'], apiRows())}</div>`;
-AP.audit = () => ph('Audit trail', 'Every override, approval and configuration change') + `<div class="card">${tbl(['When', 'Entity', 'Action', 'Reason', 'By'], S.audit.map(a => `<tr><td class="xs">${fmtTs(a.at)}</td><td class="mono xs">${esc(a.entity)}</td><td>${esc(a.action)}</td><td class="xs">${esc(a.reason)}</td><td class="xs">${esc(a.by)}</td></tr>`))}</div>`;
+AP.audit = () => {
+  const f = U.actx, lc = x => String(x || '').toLowerCase();
+  const list = S.audit.filter(a => (!f.aq || lc(a.entity + ' ' + a.action + ' ' + a.reason + ' ' + a.by).includes(lc(f.aq))) && (!f.aRole || a.role === f.aRole) && (!f.aOnly || a.reason));
+  const roles = [...new Set(S.audit.map(a => a.role).filter(Boolean))];
+  return ph('Audit trail', 'Every override, approval, payment, kit change and configuration change, with who, when and why', `<button class="btn" ${ca('auditCsv')}>⬇ Export (CSV)</button>`)
+    + `<div class="grid4 mb12">${kpi('Entries', S.audit.length)}${kpi('With a reason', S.audit.filter(a => a.reason).length, 'Reason captured')}${kpi('Shown', list.length, 'After filters')}</div>`
+    + card('Search', `<div class="grid3"><div class="fld"><label>Search entity, action, reason or user</label><input class="inp" value="${esc(f.aq || '')}" onchange="act('appFilter','aq',this.value)"></div><div class="fld"><label>Role</label><select class="inp" onchange="act('appFilter','aRole',this.value)"><option value="">All roles</option>${roles.map(r => `<option ${f.aRole === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></div><div class="fld"><label>&nbsp;</label><label class="chk"><input type="checkbox" ${f.aOnly ? 'checked' : ''} onchange="act('appFilter','aOnly',this.checked)"><span class="sm">Only entries with a reason</span></label></div></div>`)
+    + `<div class="card">${tbl(['When', 'Entity', 'Action', 'Reason', 'By', 'Role'], list.map(a => `<tr><td class="xs">${fmtTs(a.at)}</td><td class="mono xs">${esc(a.entity)}</td><td>${esc(a.action)}</td><td class="xs">${a.reason ? esc(a.reason) : '<span class="mut">—</span>'}</td><td class="xs">${esc(a.by)}</td><td class="xs">${esc(a.role || '')}</td></tr>`))}</div>`;
+};
+ACT.auditCsv = () => downloadFile(`Kapston_audit_${S.today}.csv`, csv([['When', 'Entity', 'Action', 'Reason', 'By', 'Role'], ...S.audit.map(a => [a.at, a.entity, a.action, a.reason, a.by, a.role || ''])]));
 
 /* =========================================================
    Modals, documents, exports
@@ -2726,9 +2741,10 @@ function renderModal() {
     body = `<div class="grid2"><div><div class="xs mut sb mb8">CHECKLIST (DEFAULT KIT)</div>${kit.items.map(i => `<div class="row sm" style="padding:4px 0">${r.owned.includes(i.sku) ? '<span style="color:var(--green)">✓</span>' : '<span style="color:var(--red)">✗</span>'} ${esc(sku(i.sku).name)} ${i.m ? bd('M') : bd('O')}</div>`).join('')}</div>
       <div><div class="xs mut sb mb8">PHOTOS (${r.photos.length})</div><div class="photos" style="grid-template-columns:repeat(3,1fr)">${r.photos.map(ph => `<div class="ph" style="background-image:url('${ph}')"></div>`).join('')}</div><div class="xs mut mt8">Submitted ${fmtTs(r.at)}</div></div></div>
       ${r.status === 'Under review' ? `<div class="fld mt16"><label>Reject reason (mandatory to reject)</label><input id="okReason" class="inp" placeholder="e.g. Vacuum cleaner not visible in photos"></div>` : `<div class="note mt12">${r.status}${r.reason ? ': ' + esc(r.reason) : ''} · by ${r.decidedBy}</div>`}`;
-    if (r.status === 'Under review') foot = `${B('Reject', 'out', 'ownKit', ca('okReject', r.id))}${B('Approve → Kit step Waived', 'green', 'ownKit', ca('okApprove', r.id))}`; }
+    if (r.status === 'Under review') foot = `${B('Reject', 'out', 'ownKit', ca('okReject', r.id))}${B('Approve → Kit step Waived', 'green', 'ownKit', ca('needReason', 'okApprove', r.id))}`; }
   if (m.type === 'reject') { title = 'Reject application ' + m.klr; body = `<div class="fld"><label>Reason (mandatory, sent to lender as cancel · A5)</label><textarea id="rjReason" class="inp"></textarea></div>`; foot = `<button class="btn" ${ca('closeModal')}>Cancel</button><button class="btn pri" ${ca('rejectApp', m.klr)}>Reject</button>`; }
   if (m.type === 'esPack') { const p = partner(m.pid); wide = true; title = 'Loan document pack · ' + p.name; body = packHtml(p); foot = `<button class="btn pri" ${ca('esPack', p.id)}>⬇ Download signed PDF</button>`; }
+  if (m.type === 'reason') { title = REASON_TITLES[m.action] || 'Reason required'; body = `<div class="fld"><label>Reason (mandatory · saved in the audit trail with your name, role and time)</label><textarea id="rsnText" class="inp" placeholder="Why are you doing this?"></textarea></div>`; foot = `<button class="btn" ${ca('closeModal')}>Cancel</button><button class="btn pri" ${ca('reasonGo')}>Confirm</button>`; }
   if (m.type === 'pickup') { const o = orderById(m.id), p = partner(o.pid), pi = piByNo(o.piNo); title = 'Hand over kit at office · ' + p.name;
     body = `<div class="xs mut mb12">Ask the partner for the pickup code shown in their app and check their Aadhaar or PAN.</div><div class="grid2"><div class="fld"><label>Pickup code from partner</label><input id="puCode" class="inp" maxlength="4" placeholder="••••"></div><div class="fld"><label>Handover photo</label><div class="row"><span style="font-size:28px">📷</span><span class="xs mut">Captured on save (demo)</span></div></div></div>
       <div class="mt12">${tbl(['Item', 'Qty'], pi.lines.map(l => `<tr><td>${esc(l.name)}</td><td>${l.qty}</td></tr>`), '', true)}</div>
