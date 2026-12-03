@@ -1130,7 +1130,6 @@ Object.assign(ACT, {
     go('builder');
   },
   toggleItem(code) { const b = U.builder; b.sel = b.sel.includes(code) ? b.sel.filter(x => x !== code) : [...b.sel, code]; },
-  modKit() { const p = me(), a = p.kit.assign, pi = currentPI(p); if (!canModKit(p, a)) return 'Your application is already submitted; contact the Kapston team'; U.builder = {kitId: a.kitId, sel: pi.lines.map(l => l.sku), intent: null, mode: 'assigned', owned: []}; go('builder'); },
   confirmKit() { if (!U.builder.sel.length) return 'Select at least 1 item';
     if (U.builder.mode === 'assigned') { const e = asgModify(U.pid, U.builder.sel); if (e) return e; U.builder = null; U.ps = 'kit'; U.pstack = ['home']; toast('✅ Kit updated · new PI generated'); return; } confirmKit(U.pid); U.ps = 'review'; U.pstack = ['home', 'kit']; },
   changeItems() {
@@ -1315,11 +1314,11 @@ function kitAssigned(p, a) {
   if (!pi) return {title: 'Your kit', body: `<div class="note red">Your proforma invoice expired. The Kapston team will reassign the kit at current prices.</div>`};
   const t = a.mode === 'EMI' ? asgTerms(pi, a) : null;
   const ck = (ok, lab) => `<div class="step"><div class="n ${ok ? 'ok' : ''}">${ok ? '✓' : '•'}</div><div class="sp sm">${lab}</div></div>`;
-  let body = `<div class="note blue xs mb12">Assigned by the Kapston team (${a.batch}). Payment option and EMI tenure are set by the team. You can remove optional items you already own; the PI and EMI update.</div>
+  let body = `<div class="note blue xs mb12">Assigned by the Kapston team (${a.batch}). Kit, payment option and EMI terms are set by the team; contact them to change anything.</div>
     <div class="pc"><div class="row"><div class="sp"><div class="xs mut sb">ASSIGNED KIT</div><div class="b">${esc(kit.name)}</div><div class="xs mut">${pi.no} · valid till ${fmtD(pi.validTill)}</div></div><button class="btn sm" ${ca('showPI', pi.no)}>📄 PI</button></div>
       <div class="mt8">${pi.lines.map(x => `<div class="sumline sm"><span>${sku(x.sku).ic} ${esc(x.name)} × ${x.qty}</span><span>${inr(x.total)}</span></div>`).join('')}</div>
       <div class="sumline tot"><span>Kit value (incl. GST)</span><span>${inr(pi.total)}</span></div>
-      ${canModKit(p, a) ? `<button class="btn block mt8" ${ca('modKit')}>✏️ Modify kit (remove items I already own)</button>` : ''}${(a.partnerEdits || []).length ? `<div class="xs mut mt8">You changed this kit ${a.partnerEdits.length}×. Last: ${inr(a.partnerEdits.slice(-1)[0].from)} → ${inr(a.partnerEdits.slice(-1)[0].to)}</div>` : ''}</div>
+      ${(a.partnerEdits || []).length ? `<div class="xs mut mt8">Kit updated by the Kapston team · ${inr(a.partnerEdits.slice(-1)[0].from)} → ${inr(a.partnerEdits.slice(-1)[0].to)}</div>` : ''}</div>
     <div class="pc"><div class="row mb8"><h4 class="sp">Payment option</h4>${a.mode === 'EMI' ? bd('Kit with EMI', 'blue') : bd('Kit with full payment', 'purple')}</div>`;
   if (a.mode === 'EMI') {
     body += `<div class="sumline"><span class="mut">Down payment</span><span>${inr(t.down)} ${a.downPaid ? bd('Paid', 'green') : bd('Pending', 'amber')}</span></div><div class="sumline"><span class="mut">Loan amount</span><span>${inr(t.amt)}</span></div><div class="sumline"><span class="mut">Tenure</span><span>${a.tenure} months</span></div>${t.c ? `<div class="sumline"><span class="mut">Indicative EMI</span><span>${inr(t.c.emi)}/month · ≈ ${inr(t.c.perPayout)} per payout</span></div>` : ''}
@@ -1793,14 +1792,14 @@ function assignBatch(b) {
 /* Partner can modify the assigned kit in the app (untick optional items they own) until the application is submitted.
    A new PI replaces the old one; the down payment is recalculated at the batch % (min 20% of the new PI). */
 const canModKit = (p, a) => a && a.status !== 'SUBMITTED' && !['PAID', 'KIT_ORDERED', 'KIT_DISPATCHED', 'KIT_DELIVERED'].includes(p.kit.status);
-function asgModify(pid, sel) {
+function asgModify(pid, sel, reason) {
   const p = partner(pid), a = asg(p), kit = kitById(a.kitId), old = currentPI(p);
   if (!canModKit(p, a)) return 'Kit can no longer be changed';
   if (!kit.items.filter(i => i.m && sku(i.sku).active).every(i => sel.includes(i.sku))) return 'Mandatory items cannot be removed';
   if (old) old.status = 'Cancelled';
   const pi = makePI(p, kit, sel), pct = a.downPct ?? MIN_DOWN_PCT;
   const newDown = r2(Math.max(Math.ceil(pi.total * pct / 100), pi.total - loanCap(pi.total)));
-  const ch = {at: nowTs(), from: old ? old.total : null, to: pi.total, oldPi: old?.no, newPi: pi.no, removed: (old ? old.lines.map(l => l.sku) : []).filter(c => !sel.includes(c)), added: sel.filter(c => old && !old.lines.some(l => l.sku === c))};
+  const ch = {at: nowTs(), by: actor(), reason, from: old ? old.total : null, to: pi.total, oldPi: old?.no, newPi: pi.no, removed: (old ? old.lines.map(l => l.sku) : []).filter(c => !sel.includes(c)), added: sel.filter(c => old && !old.lines.some(l => l.sku === c))};
   a.partnerEdits = (a.partnerEdits || []).concat(ch);
   a.piNo = pi.no; p.kit.piNo = pi.no;
   if (a.mode === 'EMI') {
@@ -1811,9 +1810,8 @@ function asgModify(pid, sel) {
     if (!a.downPaid) a.down = newDown;
     if (pi.total - a.down < planMinAll()) a.flag = `Kit value too small for EMI after changes (loan below ${inr(planMinAll())})`; else a.flag = emiEligibility(p, pi.total, kit);
   }
-  note(pid, 'Kit updated', `New PI ${pi.no} · ${inr(pi.total)}${a.mode === 'EMI' ? ` · down payment ${inr(a.down)} · loan ${inr(r2(pi.total - a.down))}` : ''}.`, 'kit');
-  alertA('Ops', `${p.name} modified the assigned kit: ${inr(ch.from)} → ${inr(pi.total)} (${pi.no})`);
-  audit(pid, `Partner modified kit: ${old?.no || '—'} → ${pi.no} (${inr(ch.from)} → ${inr(pi.total)})`);
+  note(pid, 'Kit updated by Kapston team', `New PI ${pi.no} · ${inr(pi.total)}${a.mode === 'EMI' ? ` · down payment ${inr(a.down)} · loan ${inr(r2(pi.total - a.down))}` : ''}.`, 'kit');
+  audit(pid, `Kit modified: ${old?.no || '—'} → ${pi.no} (${inr(ch.from)} → ${inr(pi.total)})`, reason);
   return null;
 }
 function recordDown(pid, method, ref) {
@@ -1868,6 +1866,9 @@ Object.assign(ACT, {
   },
   kbToFull(pid) { const p = partner(pid), a = asg(p); if (a.downPaid) return 'Refund the down payment first'; a.mode = 'FULL'; a.flag = null; p.kit.status = 'PAYMENT_PENDING'; p.kit.path = 'Full payment'; audit(pid, 'Switched to Kit with full payment'); note(pid, 'Kit payment option changed', 'Your kit is now on full payment.', 'kit'); },
   kbRemove(pid) { const p = partner(pid), a = asg(p); if (a.downPaid) return 'Refund the down payment first'; const pi = currentPI(p); if (pi) pi.status = 'Cancelled'; p.kit.assign = null; p.kit.status = 'NOT_STARTED'; p.kit.piNo = null; p.kit.path = null; audit(pid, 'Removed from batch ' + a.batch); },
+  kbKit(pid) { const p = partner(pid), a = asg(p), pi = currentPI(p); if (!canModKit(p, a)) return 'Application already submitted; cancel it first'; U.modal = {type: 'kbKit', pid, sel: pi.lines.map(l => l.sku)}; },
+  kbKitItem(code) { const m = U.modal; m.sel = m.sel.includes(code) ? m.sel.filter(x => x !== code) : [...m.sel, code]; },
+  kbKitSave() { const r = val('kbkReason'); if (!r) return 'Reason is mandatory'; const e = asgModify(U.modal.pid, U.modal.sel, r); if (e) return e; U.modal = null; toast('Kit modified · new PI generated · partner notified'); },
   kbPayCentre(pid) { U.modal = {type: 'kbFull', pid}; },
   kbFullSave() { const p = partner(U.modal.pid), pi = currentPI(p), ref = val('kbfRef'); if (!ref) return 'Enter the payment reference'; const pay = payFull(p.id, val('kbfMethod') + ' at centre', pi.total, 'FULL'); pay.ref = ref; pay.collectedBy = actor(); asg(p).status = 'PAID'; U.modal = null; toast('Payment recorded · kit ordered'); },
   kbSendLink(pid) { const p = partner(pid), pi = currentPI(p); note(pid, 'Payment link for your kit', `${pi.no} · ${inr(pi.total)}`, 'kit'); asg(p).linkSent = nowTs(); toast('Payment link sent to partner app'); },
@@ -1906,13 +1907,13 @@ AP.kitob = () => {
       const checks = a.mode !== 'EMI' ? (open ? `${B('Send payment link', 'sm', 'kitAssist', ca('kbSendLink', p.id))} ${B('Collected at centre', 'sm', 'kitAssist', ca('kbPayCentre', p.id))}${a.linkSent ? '<div class="xs mut">Link sent</div>' : ''}` : '<span class="xs mut">Paid</span>')
         : a.status === 'SUBMITTED' ? `<span class="xs mut">Form ✓ · Statement ✓ · Down ✓</span>${l && l.status === 'INFO_REQUIRED' ? `<div class="mt4">${(l.infoReq || []).map(d => B('Upload ' + d, 'sm pri', 'kitAssist', ca('bizUpload', l.klr, d))).join(' ')}</div>` : ''}`
         : `<div class="row wrap" style="gap:4px">${a.form ? bd('✓ Form signed', 'green') : B('Form signed', 'sm', 'kitAssist', ca('kbCheck', p.id, 'form'))}${a.stmt ? bd('✓ Bank statement', 'green') : B('Upload statement', 'sm', 'kitAssist', ca('kbCheck', p.id, 'stmt'))}${a.downPaid ? bd('✓ Down payment', 'green') : B('Record down payment', 'sm', 'kitAssist', ca('kbDown', p.id))}</div>`;
-      const actions = open ? `${a.mode === 'EMI' ? B('Edit terms', 'sm ghost', 'kitAssist', ca('kbTerms', p.id)) + B('Switch to full', 'sm ghost', 'kitAssist', ca('kbToFull', p.id)) : ''}${B('Remove', 'sm ghost', 'kitAssist', ca('kbRemove', p.id))}` : (l ? `<button class="btn sm ghost" ${ca('aGo', 'appD', {klr: l.klr})}>${l.klr} ›</button>` : '');
+      const actions = open ? `${B('Modify kit', 'sm ghost', 'kitAssist', ca('kbKit', p.id))}${a.mode === 'EMI' ? B('Edit terms', 'sm ghost', 'kitAssist', ca('kbTerms', p.id)) + B('Switch to full', 'sm ghost', 'kitAssist', ca('kbToFull', p.id)) : ''}${B('Remove', 'sm ghost', 'kitAssist', ca('kbRemove', p.id))}` : (l ? `<button class="btn sm ghost" ${ca('aGo', 'appD', {klr: l.klr})}>${l.klr} ›</button>` : '');
       return `<tr><td>${p.name}<div class="xs mut mono">${p.id}</div></td><td class="mono xs">${a.batch}</td><td>${esc(kit.name)}<div class="xs"><a href="#" onclick="event.preventDefault();act('showPI','${a.piNo}')">${a.piNo}</a></div></td><td class="num">${pi ? inr(pi.total) : '—'}</td>
-        <td>${a.mode === 'EMI' ? bd('EMI', 'blue') : bd('Full', 'purple')}${a.custom ? `<div class="mt4">${bd('Custom terms', 'amber')}</div>` : ''}${(a.partnerEdits || []).length ? `<div class="mt4" title="${esc(a.partnerEdits.map(e => fmtTs(e.at) + ': ' + inr(e.from) + ' → ' + inr(e.to)).join(' | '))}">${bd('Kit modified by partner', 'blue')}</div>` : ''}${a.flag ? `<div class="xs" style="color:var(--red);max-width:180px">⚠ ${esc(a.flag)}</div>` : ''}</td>
+        <td>${a.mode === 'EMI' ? bd('EMI', 'blue') : bd('Full', 'purple')}${a.custom ? `<div class="mt4">${bd('Custom terms', 'amber')}</div>` : ''}${(a.partnerEdits || []).length ? `<div class="mt4" title="${esc(a.partnerEdits.map(e => fmtTs(e.at) + ': ' + inr(e.from) + ' → ' + inr(e.to)).join(' | '))}">${bd('Kit modified', 'blue')}</div>` : ''}${a.flag ? `<div class="xs" style="color:var(--red);max-width:180px">⚠ ${esc(a.flag)}</div>` : ''}</td>
         <td>${t ? `${a.tenure} m · down <b>${inr(t.down)}</b> (${t.pct}%)<div class="xs mut">Loan ${inr(t.amt)} · EMI ≈ ${t.c ? inr(t.c.emi) : '—'}</div>` : '—'}</td>
         <td>${checks}</td><td>${asgRowStatus(p, a)}</td><td class="right" style="white-space:nowrap">${actions}<button class="btn sm ghost" title="Open partner app" ${ca('kbOpenPhone', p.id)}>📱</button></td></tr>`;
     });
-    return head + tabs + `<div class="note blue mb12 xs">An EMI row is <b>Ready</b> only when the application form is signed, the bank statement is uploaded and the down payment is recorded. Edit terms can change only tenure and down payment, with a reason; the row is then tagged <b>Custom terms</b> for approvers. When the lender asks for a document, the Business team uploads it here (A2).</div>`
+    return head + tabs + `<div class="note blue mb12 xs">An EMI row is <b>Ready</b> only when the application form is signed, the bank statement is uploaded and the down payment is recorded. <b>Modify kit</b> adds or removes optional items (new PI, reason mandatory). <b>Edit terms</b> changes tenure and down payment, tagged <b>Custom terms</b> for approvers. When the lender asks for a document, the Business team uploads it here (A2).</div>`
       + `<div class="card">${tbl(['Partner', 'Batch', 'Kit · PI', '#Kit value', 'Option', 'EMI terms', 'Checklist', 'Status', ''], rows)}</div>`;
   }
   // new batch
@@ -2273,6 +2274,10 @@ function renderModal() {
   if (m.type === 'reject') { title = 'Reject application ' + m.klr; body = `<div class="fld"><label>Reason (mandatory, sent to lender as cancel · A5)</label><textarea id="rjReason" class="inp"></textarea></div>`; foot = `<button class="btn" ${ca('closeModal')}>Cancel</button><button class="btn pri" ${ca('rejectApp', m.klr)}>Reject</button>`; }
   if (m.type === 'kbDown') { const p = partner(m.pid), a = p.kit.assign; title = 'Record down payment · ' + p.name; body = `<div class="statbox mb12"><div class="sumline"><span class="mut">PI</span><span>${a.piNo}</span></div><div class="sumline tot"><span>Down payment</span><span>${inr(a.down)}</span></div></div><div class="grid2"><div class="fld"><label>Method</label><select id="kbdMethod" class="inp"><option>UPI (Kapston QR)</option><option>Card (POS)</option><option>Payment link</option></select></div><div class="fld"><label>Payment reference</label><input id="kbdRef" class="inp" placeholder="UTR / slip no."></div></div><div class="xs mut mt8">Recorded before submission. Refunded automatically if the loan does not go through.</div>`; foot = `<button class="btn pri" ${ca('kbDownSave')}>Record ${inr(a.down)}</button>`; }
   if (m.type === 'kbFull') { const p = partner(m.pid), pi = currentPI(p); title = 'Full payment collected at centre · ' + p.name; body = `<div class="statbox mb12"><div class="sumline tot"><span>${pi.no}</span><span>${inr(pi.total)}</span></div></div><div class="grid2"><div class="fld"><label>Method</label><select id="kbfMethod" class="inp"><option>UPI (Kapston QR)</option><option>Card (POS)</option></select></div><div class="fld"><label>Payment reference</label><input id="kbfRef" class="inp"></div></div>`; foot = `<button class="btn pri" ${ca('kbFullSave')}>Record payment</button>`; }
+  if (m.type === 'kbKit') { const p = partner(m.pid), a = p.kit.assign, kit = kitById(a.kitId), old = currentPI(p), lines = kitLines(kit, m.sel), tot = sum(lines, l => l.total), pct = a.downPct ?? MIN_DOWN_PCT, dn = r2(Math.max(Math.ceil(tot * pct / 100), tot - loanCap(tot))); wide = true; title = 'Modify kit · ' + p.name;
+    body = `<div class="note blue xs mb12">Add or remove optional items. Mandatory items are locked. A new PI replaces ${old.no}; the partner is notified and sees the kit read-only.</div>` + tbl(['', 'Item', 'Qty', '#Line total', 'Type'], kit.items.map(i => { const s = sku(i.sku), on = m.sel.includes(i.sku); return `<tr><td><input type="checkbox" style="accent-color:var(--red);width:16px;height:16px" ${on ? 'checked' : ''} ${i.m || !s.active ? 'disabled' : `onchange="act('kbKitItem','${i.sku}')"`}></td><td>${s.ic} ${esc(s.name)}${!s.active ? ' <span class="xs" style="color:var(--red)">unavailable</span>' : ''}</td><td>${i.qty}</td><td class="num">${inr(lineFor(i.sku, i.qty).total)}</td><td>${i.m ? '🔒 Mandatory' : 'Optional'}</td></tr>`; }), '', true)
+      + `<div class="grid2 mt12"><div class="statbox"><div class="sumline"><span class="mut">Current PI</span><span>${inr(old.total)}</span></div><div class="sumline"><span class="mut">New kit value</span><span class="b">${inr(tot)}</span></div>${a.mode === 'EMI' ? `<div class="sumline"><span class="mut">Down payment (${pct}%)</span><span>${a.downPaid ? inr(a.down) + ' (recorded)' : inr(dn)}</span></div><div class="sumline"><span class="mut">Loan amount</span><span>${inr(r2(tot - (a.downPaid ? a.down : dn)))}</span></div>` : ''}</div><div class="fld"><label>Reason (mandatory)</label><textarea id="kbkReason" class="inp" placeholder="e.g. Partner already owns the ladder"></textarea></div></div>`;
+    foot = `<button class="btn pri" ${tot === old.total ? 'disabled' : ca('kbKitSave')}>Update kit · ${inr(tot)}</button>`; }
   if (m.type === 'kbTerms') { const p = partner(m.pid), a = p.kit.assign, pi = currentPI(p), pl = plan(a.plan); title = 'Custom terms · ' + p.name; body = `<div class="note blue xs mb12">Only tenure and down payment can change for one partner. The row is tagged <b>Custom terms</b> and approvers see it.</div><div class="grid2"><div class="fld"><label>Tenure</label><select id="kbtTenure" class="inp">${pl.tenures.map(t => `<option value="${t}" ${t === a.tenure ? 'selected' : ''}>${t} months</option>`).join('')}</select></div><div class="fld"><label>Down payment (min ${inr(pi.total - loanCap(pi.total))})</label><input id="kbtDown" type="number" class="inp" value="${a.down}"></div></div><div class="fld mt12"><label>Reason (mandatory)</label><textarea id="kbtReason" class="inp">${esc(a.custom || '')}</textarea></div>`; foot = `<button class="btn pri" ${ca('kbTermsSave')}>Save custom terms</button>`; }
   if (m.type === 'sendBack') { title = 'Send back to Ops'; body = `<div class="fld"><label>Note for Ops</label><textarea id="sbReason" class="inp"></textarea></div>`; foot = `<button class="btn pri" ${ca('sendBack', m.klr)}>Send back</button>`; }
   if (m.type === 'override') { const p = partner(m.pid); title = 'Override Kit step · ' + p.name;
