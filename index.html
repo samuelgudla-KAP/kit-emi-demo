@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kapston Kit & EMI Prototype</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Dancing+Script:wght@600&family=Great+Vibes&family=Sacramento&family=Allura&family=Satisfy&family=Pacifico&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
 :root{
   /* Kapston Admin tokens (admin-preprod.kapston.in) */
@@ -1532,7 +1532,7 @@ const TPL = {
     <p>We wish to inform you that the KYC documents of the above-mentioned service professional have been duly collected and verified by our background verification team. A copy of the background verification report is enclosed herewith for your reference.</p>
     <p>As per our verification records, the current residential address of Mr./Ms. ${esc(x.p.name)} is ${esc(x.addr)}. His/Her registered mobile number is ${x.p.mobile} and email address is ${esc(x.p.email)}.</p>
     <p><b>KYC Details:</b><br>PAN Number: ${x.p.pan}<br>Aadhaar Number: XXXX XXXX ${x.p.aadhaar4}<br>BGV Status: ${x.p.bgv === 'Clear' ? 'Verified' : esc(x.p.bgv)}<br>Passport Size Photograph enclosed: Yes</p>
-    <p>Yours sincerely,</p><div style="font-family:cursive;color:#1D2B6B;font-size:16px">K. Signatory</div><div>Authorised Signatory<br>Kapston Home Services Pvt Ltd<br>Date: ${S.today}<br>Place: Hyderabad</div>${kapFoot()}`,
+    <p>Yours sincerely,</p>${kapSigHtml()}<div>${esc(kapSig().name)}<br>${esc(kapSig().title)}<br>Kapston Home Services Pvt Ltd<br>Date: ${S.today}<br>Place: Hyderabad</div>${kapFoot()}`,
   APP: (x, sig) => `${bankHead()}<div style="text-align:center;text-decoration:underline;font-weight:700;margin:4px 0">Application for Short Term Secured loan</div>
     <div>The Manager<br>${esc(BANK().name)}.</div><div style="text-align:right">Place: ${esc(BANK().place)}</div><div>${esc(BANK().branch)}</div><div style="text-align:right">Date: ${x.date}</div>
     <p>Dear Sir,<br>I hereby apply for a ShortTerm loan in your Bank. I furnish below all the information required for sanctioning the facility.</p>${tbl2(loanRows(x, false))}
@@ -1631,6 +1631,17 @@ function packHtml(p) {
     + (a.esign ? `<h3>E-sign audit trail</h3><table class="tbl"><tr><td>Signed at</td><td>${fmtTs(a.esign.at)}</td></tr><tr><td>Method</td><td>Drawn signature + OTP to ${p.mobile}</td></tr><tr><td>OTP ref</td><td>${a.esign.otpRef}</td></tr><tr><td>Device</td><td>${a.esign.device}</td></tr><tr><td>IP</td><td>${a.esign.ip}</td></tr><tr><td>Documents</td><td>${SIGN_DOCS.length} documents · ${sigCount()} signatures</td></tr></table>` : '');
 }
 let SIGPAD = null;
+/* Signature fonts offered for a typed signature (partner e-sign and Kapston signatory) */
+const SIG_FONTS = ['Great Vibes', 'Dancing Script', 'Sacramento', 'Allura', 'Satisfy', 'Pacifico'];
+async function typedSig(text, font) {
+  const size = 72; try { await document.fonts.load(`${size}px "${font}"`); } catch (e) {}
+  const c = document.createElement('canvas'), g = c.getContext('2d'); g.font = `${size}px "${font}"`;
+  const w = Math.min(900, Math.ceil(g.measureText(text).width) + 40); c.width = w; c.height = 150;
+  g.font = `${size}px "${font}"`; g.fillStyle = '#1D2B6B'; g.textBaseline = 'middle'; g.fillText(text, 20, 78);
+  return c.toDataURL('image/png');
+}
+const kapSig = () => S.kapSig || (S.kapSig = {name: 'Rahul Verma', title: 'Authorised Signatory', mode: 'type', font: 'Great Vibes', img: null});
+const kapSigHtml = () => { const k = kapSig(); return k.img ? `<img src="${k.img}" style="height:44px;max-width:180px">` : `<div style="font-family:'${k.font}',cursive;color:#1D2B6B;font-size:26px;line-height:1.1">${esc(k.name)}</div>`; };
 function sigHook() {
   const c = $('sigPad'); if (!c || !c.getContext) return;
   const g = c.getContext('2d'); g.lineWidth = 2.4; g.lineCap = 'round'; g.strokeStyle = '#1D2B6B';
@@ -1646,6 +1657,9 @@ Object.assign(ACT, {
   esNext() { const i = LOAN_DOCS.findIndex(d => d.id === U.sheet.id), n = LOAN_DOCS[i + 1]; if (n) ACT.esView(n.id); else U.sheet = null; },
   esNom(f, v) { const a = me().kit.assign; a.nominee = a.nominee || {}; a.nominee[f] = v; },
   esClear() { U.sigDraft = null; },
+  esMode(m) { U.sigMode = m; U.sigDraft = null; U.sigFont = null; },
+  esText(v) { U.sigText = v.trim() || me().name; if (U.sigFont) ACT.esFont(U.sigFont); },
+  esFont(fn) { U.sigFont = fn; typedSig(U.sigText ?? me().name, fn).then(d => { U.sigDraft = d; save(); render(); }); },
   esSample() { U.sigDraft = sampleSig(me().name); },
   esStart() {
     const p = me(), a = p.kit.assign;
@@ -1695,9 +1709,14 @@ PS.appform = p => {
         <div class="fld mb8"><label class="xs">Nominee name</label><input class="inp" value="${esc(nom.name || '')}" onchange="act('esNom','name',this.value)"></div>
         <div class="grid2"><div class="fld"><label class="xs">Relationship</label><select class="inp" onchange="act('esNom','rel',this.value)"><option value="">Select</option>${['Spouse', 'Father', 'Mother', 'Son', 'Daughter', 'Brother', 'Sister'].map(r => `<option ${nom.rel === r ? 'selected' : ''}>${r}</option>`).join('')}</select></div><div class="fld"><label class="xs">Age</label><input class="inp" type="number" value="${esc(nom.age || '')}" onchange="act('esNom','age',this.value)"></div></div></div>
       <div class="pc">${step(3, 'Consents', c.length === 3)}${items.map((x, i) => `<label class="chk mb12"><input type="checkbox" ${c.includes(i) ? 'checked' : ''} onchange="act('tickConsent',${i})"><span class="sm">${x}</span></label>`).join('')}</div>
-      <div class="pc">${step(4, 'Your signature', !!U.sigDraft)}<div class="xs mut mb8">Sign inside the box with your finger.</div>
+      <div class="pc">${step(4, 'Your signature', !!U.sigDraft)}
+        <div class="row mb8" style="gap:6px"><button class="btn sm ${U.sigMode !== 'type' ? 'pri' : ''}" ${ca('esMode', 'draw')}>✍️ Draw</button><button class="btn sm ${U.sigMode === 'type' ? 'pri' : ''}" ${ca('esMode', 'type')}>Aa Type</button></div>
+        ${U.sigMode === 'type' ? `<div class="fld mb8"><label class="xs">Name to sign</label><input class="inp" value="${esc(U.sigText ?? p.name)}" onchange="act('esText',this.value)"></div>
+          <div class="xs mut mb8">Choose a style</div><div class="col" style="gap:6px">${SIG_FONTS.map(fn => `<button class="choice" style="margin:0;padding:8px 12px;${U.sigFont === fn ? 'border-color:var(--red);box-shadow:0 0 0 3px var(--red-s)' : ''}" ${ca('esFont', fn)}><span style="font-family:'${fn}',cursive;font-size:26px;color:#1D2B6B">${esc(U.sigText ?? p.name)}</span></button>`).join('')}</div>`
+        : `<div class="xs mut mb8">Sign inside the box with your finger.</div>
         <canvas id="sigPad" width="600" height="240" style="width:100%;height:130px;border:1.5px dashed var(--line);border-radius:12px;background:#FCFCFD;touch-action:none"></canvas>
-        <div class="row mt8"><button class="btn sm" ${ca('esClear')}>Clear</button><span class="sp"></span><a href="#" class="xs" onclick="event.preventDefault();act('esSample')">Demo: sample signature</a></div></div>
+        <div class="row mt8"><button class="btn sm" ${ca('esClear')}>Clear</button><span class="sp"></span><a href="#" class="xs" onclick="event.preventDefault();act('esSample')">Demo: sample signature</a></div>`}
+        ${U.sigDraft && U.sigMode === 'type' ? `<div class="xs mut mt8">Preview</div><img src="${U.sigDraft}" style="height:50px;max-width:100%">` : ''}</div>
       <div class="note xs">You will get an OTP on ${p.mobile} to confirm. Signing stores the time, device, IP and OTP reference as your e-signature.</div>`,
     foot: `<button class="btn pri lg block" ${ca('esStart')}>✍️ Sign all ${SIGN_DOCS.length} documents</button>`};
 };
@@ -2342,7 +2361,7 @@ AP.kitreq = () => {
 function slaLeft(l) {
   if (l.status !== 'KAPSTON_APPROVAL_PENDING') return '—';
   const h = S.approver.sla - (Date.now() - (l.slaStartMs || Date.now())) / 36e5;
-  return h < 0 ? bd('SLA breached', 'red') : `${Math.floor(h)} h ${Math.round((h % 1) * 60)} m`;
+  const m = Math.floor(h * 60); return h < 0 ? bd('SLA breached', 'red') : `${Math.floor(m / 60)} h ${m % 60} m`;
 }
 AP.apps = () => {
   const f = U.actx;
@@ -2554,8 +2573,20 @@ AP.lender = () => {
   const f = (id, lab, v, t = 'text') => `<div class="fld"><label>${lab}</label><input id="ld_${id}" class="inp" type="${t}" value="${esc(v)}" ${dis}></div>`;
   return ph('Lender & EMI Plan configuration', 'Finance') + card('Lender', `<div class="grid3">${f('name', 'Lender name', L.name)}${f('code', 'Lender code', L.code)}${f('base', 'API base URL', L.base)}${f('client', 'Client ID', L.client)}<div class="fld"><label>Client secret</label><input id="ld_secret" class="inp" type="password" placeholder="${L.secret}" ${dis}></div><div class="fld"><label>Webhook secret</label><input id="ld_ws" class="inp" type="password" placeholder="${L.whsecret}" ${dis}></div>${f('bank', 'Merchant settlement bank (Kapston)', L.settle.bank)}${f('acc', 'Account no.', L.settle.acc)}${f('ifsc', 'IFSC', L.settle.ifsc)}</div><div class="b sm mt12 mb8">Loan document header (printed on the loan file)</div><div class="row mb12" style="gap:14px"><div style="width:84px;height:84px;border:1px dashed var(--line);border-radius:10px;display:grid;place-items:center;background:#fff">${L.logo ? `<img src="${L.logo}" style="max-width:76px;max-height:76px">` : '<span class="xs mut">No logo</span>'}</div><div><div class="sm sb">Bank logo</div><div class="xs mut mb8">PNG or JPG, shown on the loan application, promissory note and sanction letter.</div><label class="btn sm ${ed ? '' : 'dis'}">Upload logo<input type="file" accept="image/*" class="hide" ${ed ? `onchange="pickLogo(this)"` : 'disabled'}></label> ${L.logo && ed ? `<button class="btn sm ghost" ${ca('rmLogo')}>Remove</button>` : ''}</div></div><div class="grid4">${f('short', 'Short name', L.short || '')}${f('ho', 'Head office address', L.ho || '')}${f('branch', 'Branch', L.branch || '')}${f('place', 'Place', L.place || '')}</div><div class="b sm mt12 mb8">Kapston EMI Deduction Account</div><div class="xs mut mb8">Receives the Kit EMI amount from every payout and the month-end shortfall; the bank debits it using the partner-wise breakup posted to the EMI app (A7).</div><div class="grid3">${f('dbank', 'Bank', (L.ded || {}).bank || '')}${f('dacc', 'Account no.', (L.ded || {}).acc || '')}${f('difsc', 'IFSC', (L.ded || {}).ifsc || '')}</div><div class="row mt12"><span class="xs mut sp">Secrets are stored encrypted and masked after save. OAuth 2.0 client credentials · TLS 1.2+ · webhooks HMAC-SHA256 (X-Signature, 5 min window).</span>${B('Save lender', 'pri', 'finCfg', ca('saveLender'))}</div>`)
     + card('EMI plans', tbl(['Code', 'Plan', 'Tenures', '#Kit value range', 'Interest', 'Fees', 'Fee payer', 'Valid', 'Active', ''], S.plans.map(p => `<tr><td class="mono">${p.code}</td><td>${esc(p.name)}</td><td>${p.tenures.join(', ')} m</td><td class="num">${inr(p.min)} – ${inr(p.max)}</td><td>${p.noCost ? bd('No-cost', 'green') : p.rate + '% p.a.'}</td><td class="xs">mem ${p.memPct}% · doc ${inr(p.docFee)} · proc ${p.procPct}% + GST</td><td>${p.feePayer}</td><td class="xs">${fmtD(p.from)} → ${fmtD(p.to)}</td><td><label class="tgl"><input type="checkbox" ${p.active ? 'checked' : ''} ${ed ? `onchange="act('planActive','${p.code}')"` : 'disabled'}><span></span></label></td><td>${B('Edit', 'sm', 'finCfg', ca('editPlan', p.code))}</td></tr>`)), B('＋ Add plan', 'sm', 'finCfg', ca('editPlan', '')))
+    + card('Kapston authorised signatory', (() => { const k = kapSig(); return `<div class="xs mut mb12">Signs the Service Provider Verification Letter in every loan pack. Choose a typed signature style or upload a scanned signature.</div>
+      <div class="grid3"><div class="fld"><label>Signatory name</label><input id="ks_name" class="inp" value="${esc(k.name)}" ${ed ? '' : 'disabled'}></div><div class="fld"><label>Designation</label><input id="ks_title" class="inp" value="${esc(k.title)}" ${ed ? '' : 'disabled'}></div>
+      <div class="fld"><label>Signature type</label><select id="ks_mode" class="inp" ${ed ? `onchange="act('ksMode',this.value)"` : 'disabled'}><option value="type" ${k.mode === 'type' ? 'selected' : ''}>Typed (choose font)</option><option value="img" ${k.mode === 'img' ? 'selected' : ''}>Uploaded image</option></select></div></div>
+      ${k.mode === 'img' ? `<div class="row mt12" style="gap:14px"><div style="width:220px;height:80px;border:1px dashed var(--line);border-radius:10px;display:grid;place-items:center;background:#fff">${k.img ? `<img src="${k.img}" style="max-width:200px;max-height:70px">` : '<span class="xs mut">No signature uploaded</span>'}</div><label class="btn sm ${ed ? '' : 'dis'}">Upload signature<input type="file" accept="image/*" class="hide" ${ed ? `onchange="pickKapSig(this)"` : 'disabled'}></label></div>`
+        : `<div class="grid3 mt12">${SIG_FONTS.map(fn => `<button class="btn" style="height:64px;${k.font === fn ? 'border-color:var(--red);box-shadow:0 0 0 3px var(--red-s)' : ''}" ${ed ? ca('ksFont', fn) : 'disabled'}><span style="font-family:'${fn}',cursive;font-size:26px;color:#1D2B6B">${esc(k.name)}</span></button>`).join('')}</div>`}
+      <div class="row mt12"><span class="xs mut sp">Preview on the letter:</span><div style="border:1px solid var(--line);border-radius:10px;padding:8px 14px;background:#fff">${kapSigHtml()}<div class="xs">${esc(k.name)} · ${esc(k.title)}</div></div>${B('Save signatory', 'pri', 'finCfg', ca('ksSave'))}</div>`; })())
     + `<div class="note blue">The app shows an indicative EMI from this config; the binding EMI is always the one the lender returns in its offer.</div>`;
 };
+Object.assign(ACT, {
+  ksMode(m) { kapSig().mode = m; if (m === 'type') kapSig().img = null; },
+  ksFont(fn) { const k = kapSig(); k.name = val('ks_name') || k.name; k.font = fn; k.img = null; },
+  ksSave() { const k = kapSig(); k.name = val('ks_name') || k.name; k.title = val('ks_title') || k.title; if (k.mode === 'img' && !k.img) return 'Upload a signature image'; audit('Kapston signatory', `Signature updated: ${k.name} (${k.mode === 'img' ? 'uploaded image' : k.font})`); toast('Signatory saved'); },
+});
+function pickKapSig(inp) { const f = inp.files && inp.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { const im = new Image(); im.onload = () => { const c = document.createElement('canvas'), k = Math.min(1, 400 / im.width); c.width = im.width * k; c.height = im.height * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); kapSig().img = c.toDataURL('image/png'); kapSig().mode = 'img'; audit('Kapston signatory', 'Signature image uploaded'); save(); render(); }; im.src = r.result; }; r.readAsDataURL(f); }
 AP.rules = () => {
   const r = S.rules, dis = can('finCfg') ? '' : 'disabled';
   return ph('Recovery rules', 'Finance') + card('Settings', tbl(['Setting', 'Value', 'Meaning'], [
