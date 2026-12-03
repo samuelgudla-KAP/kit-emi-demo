@@ -319,7 +319,7 @@ pre.json{background:#14141A;color:#E6E6EA;border-radius:10px;padding:12px;font-f
    Kapston · Partner Kit Assignment & EMI — clickable prototype
    No backend: all state lives in this page (+ localStorage).
    ========================================================= */
-const LS = 'kapston_kit_emi_proto_v11';
+const LS = 'kapston_kit_emi_proto_v12';
 let S, U;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -446,7 +446,7 @@ function seedPendingApprovals() {
     holdDown(id, 'Seed');
     const l = loanBy(p.kit.klr); if (!l) return;
     w1(l.klr, 'UNDER_REVIEW'); w1(l.klr, 'APPROVED');
-    l.selfie = {img: samplePhoto('#E8F5E9', '🙂'), score: 90 + i, liveness: 'PASS', pass: true, ref: 'SLF' + (510000 + i), at: nowTs(), attempts: 1}; l.selfieAttempts = 1;
+    l.acceptOtp = {ok: true, ref: 'OTP' + (510000 + i), at: nowTs(), mobile: partner(id).mobile};
     acceptOffer(l.klr);
   });
   S.settings.autoLender = auto;
@@ -472,7 +472,7 @@ function seedActiveLoan() {
     lan:'LAN0099790', utr:'UTIBR52026092000318', disbursedAt:'2026-09-20T11:00:00+05:30', disbursed: amt, emi: calc.emi,
     offer:{sanctioned: amt, tenure: 3, emi: calc.emi, rate: 0, apr: calc.apr, fee: 0, total: calc.total, noCost: true, firstEmi:'2026-11-10', validTill:'2026-09-18', kfs:'KFS-LND-55790.pdf'},
     approvals:[{level:1,by:'Arjun Mehta',at:'2026-09-17T10:12:00+05:30',decision:'Approved'},{level:2,by:'Neha Iyer',at:'2026-09-17T15:40:00+05:30',decision:'Approved'}],
-    firstColl:'2026-10', selfieAttempts: 1, selfie: {img: samplePhoto('#E8F5E9', '🙂'), score: 93, liveness: 'PASS', pass: true, ref: 'SLF482193', at: '2026-09-15T12:00:00+05:30', attempts: 1}});
+    firstColl:'2026-10', acceptOtp: {ok: true, ref: 'OTP482193', at: '2026-09-15T12:00:00+05:30', mobile: pt.mobile}});
   loan.timeline = [['SUBMITTED','2026-09-14T11:02:00+05:30'],['LENDER_REVIEW','2026-09-14T11:30:00+05:30'],['OFFER_READY','2026-09-15T09:10:00+05:30'],['KAPSTON_APPROVAL_PENDING','2026-09-15T12:00:00+05:30'],['DISBURSAL_REQUESTED','2026-09-17T15:41:00+05:30'],['ACTIVE','2026-09-20T11:00:00+05:30'],['KIT_DISPATCHED','2026-09-21T10:00:00+05:30'],['KIT_RECEIVED','2026-09-23T18:00:00+05:30']];
   loan.schedule = buildSchedule(loan, calc, '2026-11-10');
   S.loans.push(loan);
@@ -799,7 +799,7 @@ const loanAppLabel = l => ['SUBMITTED','LENDER_REVIEW'].includes(l.status) ? LOA
 const bd = (t, tone) => `<span class="bd ${tone || ''}">${esc(t)}</span>`;
 const kitBadge = s => bd(KIT_LABEL[s] || s, KIT_TONE[s]);
 /* One onboarding status per partner that follows the loan and order, not just the kit step */
-const LOAN_STAGE = {SUBMITTED:['Submitted to lender','blue'], LENDER_REVIEW:['Lender review','blue'], INFO_REQUIRED:['Lender needs documents','amber'], OFFER_READY:['Offer ready · selfie pending','amber'],
+const LOAN_STAGE = {SUBMITTED:['Submitted to lender','blue'], LENDER_REVIEW:['Lender review','blue'], INFO_REQUIRED:['Lender needs documents','amber'], OFFER_READY:['Offer ready · OTP acceptance pending','amber'],
   OFFER_ACCEPTED:['Offer accepted','purple'], DISBURSAL_REQUESTED:['Disbursal requested','blue'], DISBURSED:['Loan disbursed','green'], ACTIVE:['Loan disbursed','green'],
   LENDER_REJECTED:['Lender rejected','red'], KAPSTON_REJECTED:['Kapston rejected','red'], CANCELLED:['Application cancelled','red']};
 function kitStage(p) {
@@ -961,7 +961,7 @@ function uploadInfoDoc(klr, doc) {
   if (S.settings.autoLender) later(() => { if (l.status === 'LENDER_REVIEW') w1(klr, 'APPROVED'); }, 3500);
 }
 /* ---------- offer accept (A3 / W2) ---------- */
-/* Offer acceptance is confirmed with a live selfie (liveness + face match against the KYC selfie), not an OTP. */
+/* Offer acceptance is confirmed with an OTP sent to the partner's registered mobile (selfie confirmation removed). Selfie code below is kept unused. */
 const SELFIE_MIN = 80, SELFIE_MAX_TRIES = 3;
 function verifyOfferSelfie(klr, img, forceFail) {
   const l = loanBy(klr), p = partner(l.pid);
@@ -978,9 +978,9 @@ function verifyOfferSelfie(klr, img, forceFail) {
 function acceptOffer(klr) {
   const l = loanBy(klr);
   if (l.diffPaid < downDue(l) - 0.005) return `Pay the down payment of ${inr(downDue(l) - l.diffPaid)} first`;
-  if (!l.selfie?.pass) return 'Selfie verification is required to accept the offer';
-  api('A3', `POST /loan-applications/${l.lenderAppId}/offer/accept`, klr, {klr, acceptance_method: 'SELFIE', selfie_verification_ref: l.selfie.ref, face_match_score: l.selfie.score, kfs_acknowledged: true}, {status: 'ACCEPTED'});
-  api('W2', 'offer.accepted', klr, {event: 'offer.accepted', event_id: 'evt_' + nx('evt'), klr, lender_application_id: l.lenderAppId, esign_method: 'SELFIE', esign_ref: 'ESN' + rnd(100000, 999999), selfie_verification_ref: l.selfie.ref, kfs_accepted_at: nowTs()}, {ack: true});
+  if (!l.acceptOtp?.ok) return 'OTP confirmation is required to accept the offer';
+  api('A3', `POST /loan-applications/${l.lenderAppId}/offer/accept`, klr, {klr, acceptance_method: 'OTP', otp_ref: l.acceptOtp.ref, mobile: partner(l.pid).mobile.slice(0, 6) + 'XXXX', otp_verified_at: l.acceptOtp.at, kfs_acknowledged: true, device: 'Kapston Partner app 4.12.0 (Android)'}, {status: 'ACCEPTED'});
+  api('W2', 'offer.accepted', klr, {event: 'offer.accepted', event_id: 'evt_' + nx('evt'), klr, lender_application_id: l.lenderAppId, esign_method: 'OTP', esign_ref: l.acceptOtp.ref, kfs_accepted_at: nowTs()}, {ack: true});
   l.lenderStatus = 'ACCEPTED'; setLoan(l, 'OFFER_ACCEPTED');
   setLoan(l, 'KAPSTON_APPROVAL_PENDING'); l.level = 1; l.slaStart = nowTs(); l.slaStartMs = Date.now();
   note(l.pid, 'Offer accepted', 'Kapston is confirming your kit order.', 'status');
@@ -1020,7 +1020,7 @@ function payDown(klr, method) {
   const pay = payFull(l.pid, method, due, 'DOWN_PAYMENT');
   l.diffPaid = r2(l.diffPaid + due); l.downPayId = pay.id;
   api('PG', 'payment.captured (down payment)', klr, {klr, amount: due, method, purpose: 'DOWN_PAYMENT'}, {payment_id: pay.id, status: 'captured'});
-  note(l.pid, 'Down payment received', `${inr(due)} paid. Accept your loan offer with a selfie to continue.`, 'offer');
+  note(l.pid, 'Down payment received', `${inr(due)} paid. Accept your loan offer with an OTP to continue.`, 'offer');
   alertA('Finance', `${klr}: down payment ${inr(due)} received (${pay.id})`);
 }
 /* ---------- Kapston approval (A4) ---------- */
@@ -1244,6 +1244,16 @@ Object.assign(ACT, {
   pSign() { const p = me(), a = p.kit.assign; if ((U.consent || []).length < 3) return 'All three consents are required'; if (!U.piChecked) return 'Open and check your PI first'; a.form = true; a.formAt = nowTs(); a.formBy = 'Partner (in app)'; audit(p.id, 'Application form signed by partner in app'); alertA('Ops', `${p.name} signed the EMI application form`); U.consent = []; U.piChecked = false; ACT.back(); toast('✅ Application form signed'); autoSubmit(p.id); },
   checkPI(no) { U.piChecked = true; U.modal = {type: 'pi', no}; },
   uploadDoc(klr, doc) { uploadInfoDoc(klr, doc); toast('Document sent to lender (A2)'); },
+  offerOtpStart(klr) { const l = loanBy(klr), p = partner(l.pid); const otp = String(rnd(100000, 999999)); U.sheet = {type: 'offerOtp', klr, otp, kfsOk: false, tries: 0}; note(p.id, 'OTP to accept your loan offer', `Your OTP is ${otp}. Do not share it.`, null); toast(`📱 OTP sent to ${p.mobile} (demo OTP: ${otp})`, 5000); },
+  offerKfs() { U.sheet.kfsOk = !U.sheet.kfsOk; },
+  offerOtpResend() { ACT.offerOtpStart(U.sheet.klr); },
+  offerOtpVerify() {
+    const sh = U.sheet, l = loanBy(sh.klr);
+    if (!sh.kfsOk) return 'Tick the KFS acknowledgement';
+    if (val('ofOtp') !== sh.otp) { sh.tries++; if (sh.tries >= 3) alertA('Ops', `${l.klr}: offer OTP failed 3 times`); return sh.tries >= 3 ? 'Too many wrong attempts. Tap Resend OTP.' : 'Incorrect OTP'; }
+    l.acceptOtp = {ok: true, ref: 'OTP' + rnd(100000, 999999), at: nowTs(), mobile: partner(l.pid).mobile};
+    const e = acceptOffer(sh.klr); if (e) return e; U.sheet = null; U.ps = 'status'; toast('✅ Offer accepted with OTP');
+  },
   openSelfie(klr) { const l = loanBy(klr); U.sheet = {type: 'selfie', klr, stage: l.selfie?.pass ? 'result' : 'intro', img: l.selfie?.pass ? l.selfie.img : null, result: l.selfie?.pass ? l.selfie : null, err: '', kfsOk: false}; },
   startCam() { U.sheet.stage = 'camera'; U.sheet.err = ''; },
   snap() {
@@ -1780,9 +1790,9 @@ PS.offer = p => {
         <div class="sumline"><span class="mut">Kit value (PI)</span><span>${inr(kitValueOf(l))}</span></div><div class="sumline"><span class="mut">Loan sanctioned</span><span>− ${inr(o.sanctioned)}</span></div>
         <div class="sumline tot"><span>Down payment</span><span>${inr(diff)}</span></div>
         ${lower ? `<div class="note mt8 xs">You asked for ${inr(l.amount)}. ${S.lender.name} approved ${inr(l.amount - o.sanctioned)} less, so your down payment went up from ${inr(l.down)} to ${inr(diff)}.</div>` : ''}
-        ${needDiff && l.batch ? `<div class="xs mut mt8">The Kapston team will collect the extra ${inr(dueNow)} with you, or assign a smaller kit.</div>` : ''}${needDiff ? `<div class="row mt8"><button class="btn pri sm" style="flex:2" ${ca('openPay', 'DOWN_PAYMENT', dueNow, l.klr)}>Pay ${inr(dueNow)} now</button><button class="btn sm" style="flex:1" ${ca('showPI', l.piNo)}>📄 PI</button></div><div class="xs mut mt8">Pay the down payment, then accept the offer with a selfie. If the loan does not go through, the down payment is refunded.</div>` : `<div class="xs mut mt8">Paid · ${l.downPayId || ''}</div>`}</div>` : ''}
-      <div class="xs mut mb8">🤳 You will accept with a quick selfie, matched to your KYC selfie. No OTP needed.</div><div class="xs mut">EMIs are recovered from your Mon/Wed/Fri payouts, starting ${monLabel(addMon(o.firstEmi.slice(0, 7), -1))}.</div>`,
-    foot: `<div class="row"><button class="btn lg" style="flex:1" ${ca('declineOffer', l.klr)}>Decline</button><button class="btn pri lg ${needDiff ? 'dis' : ''}" style="flex:2" ${needDiff ? 'disabled' : ca('openSelfie', l.klr)}>🤳 Accept with selfie</button></div>`};
+        ${needDiff && l.batch ? `<div class="xs mut mt8">The Kapston team will collect the extra ${inr(dueNow)} with you, or assign a smaller kit.</div>` : ''}${needDiff ? `<div class="row mt8"><button class="btn pri sm" style="flex:2" ${ca('openPay', 'DOWN_PAYMENT', dueNow, l.klr)}>Pay ${inr(dueNow)} now</button><button class="btn sm" style="flex:1" ${ca('showPI', l.piNo)}>📄 PI</button></div><div class="xs mut mt8">Pay the down payment, then accept the offer with an OTP. If the loan does not go through, the down payment is refunded.</div>` : `<div class="xs mut mt8">Paid · ${l.downPayId || ''}</div>`}</div>` : ''}
+      <div class="xs mut mb8">🤳 You will accept with an OTP sent to your registered mobile.</div><div class="xs mut">EMIs are recovered from your Mon/Wed/Fri payouts, starting ${monLabel(addMon(o.firstEmi.slice(0, 7), -1))}.</div>`,
+    foot: `<div class="row"><button class="btn lg" style="flex:1" ${ca('declineOffer', l.klr)}>Decline</button><button class="btn pri lg ${needDiff ? 'dis' : ''}" style="flex:2" ${needDiff ? 'disabled' : ca('offerOtpStart', l.klr)}>📱 Accept with OTP</button></div>`};
 };
 PS.delivery = p => {
   const o = orderById(p.kit.orderId);
@@ -1881,6 +1891,13 @@ function renderSheet(p) {
         : `<div class="center"><div class="selfieimg bad" style="background-image:url('${r.img}');width:110px;height:110px"></div><h4 class="mt8">Selfie didn't match</h4><div class="xs mut">${r.liveness === 'FAIL' ? 'Liveness check failed. ' : ''}Face match ${r.score}% (needs ${SELFIE_MIN}%).</div></div>
         ${left > 0 ? `<button class="btn pri lg block mt12" ${ca('retake')}>Try again (${left} left)</button>` : `<div class="note red mt12 xs">Too many attempts. Our team will contact you, or call support.</div><button class="btn block mt8" onclick="toast('Support ticket raised · we will call you')">Contact support</button>`}`;
     }
+  } else if (s.type === 'offerOtp') {
+    const l = loanBy(s.klr), o = l.offer;
+    h = `<h4 class="mb8">Accept loan offer</h4><div class="pc sm" style="box-shadow:none;border:1px solid var(--line)"><div class="sumline"><span class="mut">Loan</span><span>${inr(o.sanctioned)}</span></div><div class="sumline"><span class="mut">EMI</span><span>${inr(o.emi)} × ${o.tenure} months</span></div><div class="sumline"><span class="mut">Lender</span><span>${esc(S.lender.short || S.lender.name)}</span></div></div>
+      <label class="chk mb12"><input type="checkbox" ${s.kfsOk ? 'checked' : ''} onchange="act('offerKfs')"><span class="sm">I have read the <a href="#" onclick="event.preventDefault();act('showKFS','${l.klr}')">Key Fact Statement</a> and accept the loan terms.</span></label>
+      <div class="sm mut mb8">Enter the 6-digit OTP sent to ${p.mobile}</div><input id="ofOtp" class="inp center" style="font-size:20px;letter-spacing:6px" maxlength="6" inputmode="numeric" placeholder="••••••">
+      <div class="row mt8"><span class="xs mut sp">Demo OTP: <b>${s.otp}</b></span><a href="#" class="xs" onclick="event.preventDefault();act('offerOtpResend')">Resend OTP</a></div>
+      <button class="btn pri lg block mt12" ${ca('offerOtpVerify')}>Verify OTP & accept</button>`;
   } else if (s.type === 'esDoc') {
     const a = p.kit.assign, pi = currentPI(p), d = LOAN_DOCS.find(x => x.id === s.id), i = LOAN_DOCS.indexOf(d);
     h = `<div class="row mb8"><span class="xs mut sp">Document ${i + 1} of ${LOAN_DOCS.length}</span><button class="x" ${ca('closeSheet')}>✕</button></div>${docHtml(d, p, a, pi, null)}
@@ -2102,7 +2119,7 @@ AP.dashboard = () => {
         <li>Role <b>Ops</b> (Business team) → <b>Kit Onboarding</b> → New batch: Cleaning Full Kit · Kit with EMI · 6 m · 20% down → tick Ravi + Kiran → Assign (PIs generated, partners notified).</li>
         <li>Assigned partners: Form signed → Upload statement → Record down payment → row is <b>Ready</b>. Try <b>Edit terms</b> (Custom terms tag) → <b>Submit Ready rows to lender</b> (A1). The partner app shows everything read-only.</li>
         <li>The lender auto-responds (W1 review → offer). Or switch auto-respond off in <b>Lender Simulator</b> and push INFO_REQUIRED, a lower sanction, or a rejection.</li>
-        <li>Partner accepts the offer with a live selfie: liveness + face match with the KYC selfie (A3 selfie-verify → A3 accept → W2). Try “simulate face mismatch” too.</li>
+        <li>Partner accepts the offer with an OTP to the registered mobile after acknowledging the KFS (A3 accept → W2).</li>
         <li>Admin → role <b>EMI Approver · Arjun Mehta</b> approves L1, then <b>Neha Iyer</b> approves L2 → A4 → W3 disbursal → kit order.</li>
         <li>Role <b>Ops</b> → Kit Requests → Dispatch; partner enters delivery OTP → onboarding complete.</li>
         <li>Role <b>Finance</b> → Payout Automation → release payouts (EMI lines + A7) → Monthly EMI Remittance → close month → approve and pay the shortfall → open next month (carry-forward).</li>
@@ -2412,7 +2429,7 @@ AP.appD = () => {
           ${pi.status === 'Active' ? `<div class="mt12">${B('Demo: expire PI', 'sm ghost', 'cancelApp', ca('expirePI', pi.no))}</div>` : ''}`)}
         ${card('Documents sent & consents', `<div class="row wrap mb12">${l.docs.map(d => bd(d === 'AADHAAR_MASKED' ? 'Aadhaar (masked ••' + p.aadhaar4 + ')' : d, 'blue')).join('')}</div>${tbl(['Consent', 'Accepted at', 'IP', 'App version'], l.consents.map(c => `<tr><td class="xs mono">${c.type}</td><td class="xs">${fmtTs(c.accepted_at)}</td><td class="xs mono">${c.ip}</td><td class="xs">${c.app_version}</td></tr>`))}`)}</div>
       <div>${card('Lender offer', l.offer ? `<dl class="kv"><dt>Sanctioned</dt><dd>${inr(l.offer.sanctioned)}${l.offer.sanctioned < l.amount - 0.005 ? ` ${bd('below requested', 'amber')}` : ''} · down payment ${inr(downDue(l))}, paid ${inr(l.diffPaid)}</dd><dt>Tenure · EMI</dt><dd>${l.offer.tenure} m · ${inr(l.offer.emi)}</dd><dt>Interest · APR</dt><dd>${l.offer.noCost ? 'No-cost' : l.offer.rate + '% p.a.'} · ${l.offer.apr}%</dd><dt>Fees</dt><dd>${inr(l.offer.fee)}</dd><dt>First EMI</dt><dd>${fmtD(l.offer.firstEmi)}</dd><dt>Valid till</dt><dd>${fmtD(l.offer.validTill)}</dd><dt>KFS</dt><dd><a href="#" onclick="event.preventDefault();act('showKFS','${l.klr}')">${l.offer.kfs}</a></dd></dl>
-          ${l.selfie ? `<div class="row mt12" style="border-top:1px solid var(--line2);padding-top:12px"><div class="selfieimg ${l.selfie.pass ? 'ok' : 'bad'}" style="background-image:url('${l.selfie.img}');width:64px;height:64px;margin:0;border-width:3px"></div><div><div class="sb sm">Offer acceptance · selfie ${l.selfie.pass ? bd('Matched', 'green') : bd('Not matched', 'red')}</div><div class="xs mut">Face match ${l.selfie.score}% (min ${SELFIE_MIN}%) · liveness ${l.selfie.liveness} · ${l.selfie.ref} · attempt ${l.selfie.attempts} of ${SELFIE_MAX_TRIES} · ${fmtTs(l.selfie.at)}</div><div class="xs mut">Matched against KYC selfie captured at onboarding</div></div></div>` : ''}` : '<div class="mut">No offer yet</div>')}
+          ${l.acceptOtp ? `<div class="row mt12" style="border-top:1px solid var(--line2);padding-top:12px"><div><div class="sb sm">Offer acceptance · OTP ${bd('Verified', 'green')}</div><div class="xs mut">${l.acceptOtp.ref} · sent to ${esc(l.acceptOtp.mobile || '')} · ${fmtTs(l.acceptOtp.at)} · KFS acknowledged</div></div></div>` : ''}` : '<div class="mut">No offer yet</div>')}
         ${card('Approval history & status timeline', `${l.approvals.map(a => `<div class="sm mb8">${bd('L' + a.level, a.decision === 'Approved' ? 'green' : 'red')} ${a.decision} by <b>${a.by}</b> · ${fmtTs(a.at)}${a.reason ? ' — ' + esc(a.reason) : ''}</div>`).join('') || '<div class="mut sm mb8">No approvals yet</div>'}
           <div class="tl mt12">${l.timeline.map(t => `<div class="it done"><div class="t">${LOAN_ADMIN[t[0]] || t[0].replace(/_/g, ' ')}</div><div class="xs mut">${fmtTs(t[1])}</div></div>`).join('')}</div>`)}</div></div>`
     + card('Every API call and webhook', tbl(['Time', 'Code', 'Direction', 'Endpoint / event', 'KLR', 'HTTP'], apiRows(l.klr)));
@@ -2767,8 +2784,8 @@ function renderLender() {
         ${btn('W5 emi.overdue', ca('lsW5', l.klr), !!l.lan && st === 'ACTIVE')}
         ${btn('W6 loan.closed', ca('lsW6', l.klr), !!l.lan && canClose(l) && st === 'ACTIVE')}
         ${btn('Replay last webhook (dup)', ca('lsDup', l.klr), true, 'ghost')}</div>
-      ${st === 'OFFER_READY' ? '<div class="note blue xs">Waiting for the partner to accept the offer with a selfie (A3 selfie-verify → accept) in the Partner app.</div>' : ''}
-      ${l.selfie ? `<div class="row mt8"><div class="selfieimg ${l.selfie.pass ? 'ok' : 'bad'}" style="background-image:url('${l.selfie.img}');width:44px;height:44px;margin:0;border-width:2px"></div><span class="xs">Last selfie check: <b>${l.selfie.pass ? 'MATCH' : 'NO_MATCH'}</b> · ${l.selfie.score}% · liveness ${l.selfie.liveness} · attempt ${l.selfie.attempts}/${SELFIE_MAX_TRIES}</span></div>` : ''}
+      ${st === 'OFFER_READY' ? '<div class="note blue xs">Waiting for the partner to accept the offer with an OTP (A3 accept) in the Partner app.</div>' : ''}
+      ${l.acceptOtp ? `<div class="row mt12" style="border-top:1px solid var(--line2);padding-top:12px"><div><div class="sb sm">Offer acceptance · OTP ${bd('Verified', 'green')}</div><div class="xs mut">${l.acceptOtp.ref} · sent to ${esc(l.acceptOtp.mobile || '')} · ${fmtTs(l.acceptOtp.at)} · KFS acknowledged</div></div></div>` : ''}
       ${st === 'KAPSTON_APPROVAL_PENDING' ? `<div class="note blue xs">Waiting for Kapston L${l.level} approval in Admin › Loan Applications. Then A4 merchant confirmation arrives here.</div>` : ''}
       ${live ? '' : l.lan ? `<dl class="kv mt8"><dt>LAN</dt><dd class="mono">${l.lan}</dd><dt>Outstanding</dt><dd>${inr(outstanding(l))}</dd><dt>Instalments</dt><dd>${l.schedule.map(s => `#${s.no} ${bd(s.status, s.status === 'Posted' ? 'green' : '')}`).join(' ')}</dd></dl>` : ''}`;
   }
