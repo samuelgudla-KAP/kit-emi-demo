@@ -1604,7 +1604,7 @@ const svg = (k, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none
 const NAV = [
   ['dashboard', 'Dashboard'],
   ['partners', 'Partner'],
-  ['g:kitemi', 'Kit & EMI', 'kitemi', [['kitob', 'Kit Assignment'], ['kitmaster', 'Kit Master'], ['kitreq', 'Kit Requests'], ['apps', 'Loan Applications'], ['accounts', 'Loan Accounts'], ['remit', 'Monthly EMI Remittance'], ['reports', 'Reports']]],
+  ['g:kitemi', 'Kit & EMI', 'kitemi', [['kitob', 'Kit Onboarding'], ['kitmaster', 'Kit Master'], ['kitreq', 'Kit Requests'], ['apps', 'Loan Applications'], ['accounts', 'Loan Accounts'], ['remit', 'Monthly EMI Remittance'], ['reports', 'Reports']]],
   ['g:config', 'EMI Configuration', 'config', [['lender', 'Lender & EMI Plans'], ['rules', 'Recovery Rules'], ['approvers', 'Approver Config']]],
   ['payout', 'Payout Automation'],
   ['g:system', 'System Logs', 'system', [['apilog', 'API & Webhook Log'], ['audit', 'Audit Trail']]],
@@ -1752,7 +1752,7 @@ AP.dashboard = () => {
       ${card('Kit step by status', tbl(['Status', '#Partners'], Object.entries(ps.reduce((m, p) => (m[p.kit.status] = (m[p.kit.status] || 0) + 1, m), {})).map(([k, v]) => `<tr><td>${kitBadge(k)}</td><td class="num">${v}</td></tr>`)))}</div>
       <div>${card('Alerts for ' + U.role, alerts.length ? alerts.map(a => `<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line2)"><span class="bd">${a.to}</span><span class="sp sm">${esc(a.text)}</span><span class="xs mut">${fmtTs(a.at)}</span></div>`).join('') : '<div class="empty">No alerts</div>')}
       ${card('Demo script', `<div class="tip"><ol>
-        <li>Role <b>Ops</b> (Business team) → <b>Kit Assignment</b> → New batch: Cleaning Full Kit · Kit with EMI · 6 m · 20% down → tick Ravi + Kiran → Assign (PIs generated, partners notified).</li>
+        <li>Role <b>Ops</b> (Business team) → <b>Kit Onboarding</b> → New batch: Cleaning Full Kit · Kit with EMI · 6 m · 20% down → tick Ravi + Kiran → Assign (PIs generated, partners notified).</li>
         <li>Assigned partners: Form signed → Upload statement → Record down payment → row is <b>Ready</b>. Try <b>Edit terms</b> (Custom terms tag) → <b>Submit Ready rows to lender</b> (A1). The partner app shows everything read-only.</li>
         <li>The lender auto-responds (W1 review → offer). Or switch auto-respond off in <b>Lender Simulator</b> and push INFO_REQUIRED, a lower sanction, or a rejection.</li>
         <li>Partner accepts the offer with a live selfie: liveness + face match with the KYC selfie (A3 selfie-verify → A3 accept → W2). Try “simulate face mismatch” too.</li>
@@ -1906,7 +1906,7 @@ AP.kitob = () => {
   const tabs = `<div class="subtabs"><button class="${tab === 'new' ? 'on' : ''}" ${ca('aTab', 'new')}>New batch</button><button class="${tab === 'rows' ? 'on' : ''}" ${ca('aTab', 'rows')}>Assigned partners</button><button class="${tab === 'batches' ? 'on' : ''}" ${ca('aTab', 'batches')}>Batches</button></div>`;
   const all = S.partners.filter(p => asg(p) && !asg(p).removed);
   const readyN = all.filter(p => { const a = asgOpen(p); return a && a.mode === 'EMI' && asgReady(a) && !a.flag; }).length;
-  const head = ph('Kit Assignment', 'Business team assigns kits in batches. The partner sees the kit, payment option and EMI terms read-only.',
+  const head = ph('Kit Onboarding', 'Business team assigns kits in batches. The partner sees the kit, payment option and EMI terms read-only.',
     tab === 'rows' ? B(`Submit Ready rows to lender (${readyN})`, readyN ? 'pri' : '', 'kitAssist', ca('kbSubmit')) : '')
     + `<div class="grid4 mb12">${kpi('Kit not assigned', S.partners.filter(p => p.type !== 'Helper' && !KIT_DONE.includes(p.kit.status) && !asg(p) && p.kit.status !== 'OWN_KIT_REQUESTED').length, 'Individual + Lead')}${kpi('EMI rows in Draft', all.filter(p => { const a = asgOpen(p); return a && a.mode === 'EMI' && !asgReady(a); }).length, 'Form, statement or down payment pending')}${kpi('Ready to submit', readyN, 'All 3 checks done')}${kpi('Full payment pending', all.filter(p => asg(p).mode === 'FULL' && p.kit.status === 'PAYMENT_PENDING').length, 'Link sent or collect at centre')}</div>`;
   if (tab === 'batches') return head + tabs + `<div class="card">${tbl(['Batch', 'Kit', 'Payment option', 'EMI structure', '#Partners', 'Assigned by', 'When'], (S.batches || []).slice().reverse().map(b => `<tr><td class="mono">${b.id}</td><td>${esc(kitById(b.kitId).name)}</td><td>${b.mode === 'EMI' ? bd('Kit with EMI', 'blue') : bd('Kit with full payment', 'purple')}</td><td>${b.mode === 'EMI' ? `${plan(b.plan).name} · ${b.tenure} m · down ${b.downPct}%` : '—'}</td><td class="num">${b.rows.length}</td><td class="xs">${esc(b.by)}</td><td class="xs">${fmtTs(b.at)}</td></tr>`))}</div>`;
