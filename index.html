@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kapston Kit & EMI Prototype</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
 :root{
   /* Kapston Admin tokens (admin-preprod.kapston.in) */
@@ -202,6 +202,31 @@ pre.json{background:#14141A;color:#E6E6EA;border-radius:10px;padding:12px;font-f
 .pbody::-webkit-scrollbar{width:0}
 .pfoot{flex:none;padding:12px 16px 18px;background:#fff;border-top:1px solid var(--line)}
 .pc{background:#fff;border-radius:16px;padding:14px;box-shadow:0 1px 2px rgba(0,0,0,.03),0 4px 14px rgba(0,0,0,.05);margin-bottom:12px}
+/* Partner app: Kapston Figma (Partner-App › 2.1 Final Partner Home): red #CD2729, font Helvena (fallback Plus Jakarta Sans) */
+.screen{font-family:'Helvena','Plus Jakarta Sans',Inter,system-ui,sans-serif;background:#fff}
+.screen .pbody{background:#fff}
+.screen .ahd{padding:8px 16px 20px;border-radius:0 0 24px 24px}
+.screen .ahd h3{font-weight:700}
+.screen .ahd .bk,.screen .bell{background:transparent;border:1px solid rgba(255,255,255,.45);border-radius:10px}
+.screen .pc{border:1px solid #F1F1F4;box-shadow:0 2px 12px rgba(16,24,40,.06)}
+.screen .pc h4{font-weight:700}
+.screen .btn{border-radius:10px}
+.av{width:44px;height:44px;border-radius:10px;border:2px solid #fff;background:#fff;color:var(--red);display:grid;place-items:center;font-weight:800;font-size:18px;flex:none}
+.hpills{display:flex;gap:8px;margin-top:14px}
+.hpill{flex:1;background:rgba(255,255,255,.16);border:0;color:#fff;border-radius:10px;padding:9px 4px;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.hpill .k{font-weight:900;font-style:italic}
+.hcard{margin:-10px 0 14px;background:#fff;border-radius:20px;padding:14px;box-shadow:0 4px 18px rgba(16,24,40,.08)}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{background:#FDECEC;border-radius:12px;padding:12px}
+.tile .l{font-size:12.5px;color:#111827}
+.tile .v{font-size:26px;font-weight:700;margin-top:6px}
+.earn{background:var(--red);color:#fff;border-radius:12px;padding:14px;display:flex;align-items:center;margin-top:10px}
+.sect{border-left:4px solid var(--red);padding-left:8px;font-weight:700;font-size:16px;margin:6px 0 10px}
+.bnav{flex:none;display:flex;background:#fff;border-top:1px solid #EEE;padding:6px 4px 12px}
+.bnav a{flex:1;text-align:center;font-size:11px;color:#6B7181;cursor:pointer;text-decoration:none}
+.bnav a .i{font-size:17px;display:block;height:24px;line-height:24px}
+.bnav a.on{color:var(--red);font-weight:600}
+.bnav a.on .i{width:44px;height:44px;line-height:44px;border-radius:50%;background:var(--red);color:#fff;margin:-22px auto 2px;box-shadow:0 4px 10px rgba(205,39,41,.35)}
 .pc h4{font-size:15px;font-weight:800}
 .choice{display:block;width:100%;text-align:left;border:1.5px solid var(--line);background:#fff;border-radius:16px;padding:14px;margin-bottom:10px}
 .choice:hover{border-color:var(--red)}
@@ -1132,6 +1157,7 @@ function kitRoute(p) {
 Object.assign(ACT, {
   back() { U.ps = U.pstack.pop() || 'home'; U.sheet = null; },
   home() { goRoot('home'); },
+  goRootP(k) { goRoot(k); },
   go(s) { go(s); },
   openKit() { const p = me(); if (p.type === 'Helper') return 'Helpers work with their Lead partner\'s kit'; go(kitRoute(p)); },
   closeSheet() { stopCam(); U.sheet = null; },
@@ -1272,9 +1298,11 @@ function renderPhone() {
   const hd = s.custom ? s.custom : `<div class="ahd"><div class="row">${s.noBack ? '' : `<button class="bk" ${ca('back')}>‹</button>`}<div class="sp"><h3>${s.title}</h3>${s.sub ? `<div class="s">${s.sub}</div>` : ''}</div>
       <button class="bell" title="Notifications" ${ca('go', 'notifs')}>🔔${unread ? '<span class="dot"></span>' : ''}</button></div></div>`;
   return `<div class="phone"><div class="screen"><div class="sbar"><span>9:41</span><span class="xs">●●● ᯤ ▮</span></div>${hd}
-    <div class="pbody" id="pbody">${s.body}</div>${s.foot ? `<div class="pfoot">${s.foot}</div>` : ''}${renderSheet(p)}</div></div>`;
+    <div class="pbody" id="pbody">${s.body}</div>${s.foot ? `<div class="pfoot">${s.foot}</div>` : ''}${BNAV_ON.includes(U.ps) ? bnav() : ''}${renderSheet(p)}</div></div>`;
 }
 const PS = {};
+const BNAV_ON = ['home', 'payouts', 'kredits', 'notifs', 'loan'];
+const bnav = () => `<nav class="bnav">${[['home', '⌂', 'Home'], ['cal', '▦', 'Calendar'], ['jobs', '🧰', 'Jobs'], ['payouts', '👛', 'Money'], ['perf', '📈', 'Performance']].map(([k, i, t]) => `<a class="${U.ps === k || (k === 'payouts' && U.ps === 'kredits') ? 'on' : ''}" ${['cal', 'jobs', 'perf'].includes(k) ? `onclick="toast('${t}: not part of this prototype')"` : ca('goRootP', k)}><span class="i">${i}</span>${t}</a>`).join('')}</nav>`;
 PS.home = p => {
   const unread = S.notes.filter(n => n.pid === p.id && !n.read).length;
   const kitDone = ['KIT_DELIVERED','WAIVED','ASSIGNED_OFFLINE'].includes(p.kit.status);
@@ -1290,9 +1318,11 @@ PS.home = p => {
   const firstOpen = steps.findIndex(s => !s[2]);
   const l = activeLoan(p.id) || partnerLoan(p.id);
   const lastPay = S.payouts.filter(x => x.pid === p.id).slice(-1)[0];
-  const custom = `<div class="ahd" style="padding-bottom:22px"><div class="row"><div style="width:40px;height:40px;border-radius:12px;background:rgba(255,255,255,.2);display:grid;place-items:center;font-weight:800">${p.name[0]}</div>
-    <div class="sp"><h3>Hi, ${esc(p.name.split(' ')[0])}</h3><div class="s">${p.id} · ${p.type} · ${p.cat}</div></div>
-    <button class="bell" ${ca('go', 'notifs')}>🔔${unread ? '<span class="dot"></span>' : ''}</button></div></div>`;
+  const k = krSummary(p), monthNet = sum(S.payouts.filter(x => x.pid === p.id && x.date.slice(0, 7) === S.cal.month), x => x.net);
+  const custom = `<div class="ahd" style="padding-bottom:22px"><div class="row"><div class="av">${esc(p.name[0])}</div>
+    <div class="sp"><div class="sm" style="opacity:.9">Hey</div><h3 style="font-size:16px">${esc(p.name)},</h3></div>
+    <button class="bell" title="Safety" onclick="toast('Safety centre: not part of this prototype')">🛡</button><button class="bell" ${ca('go', 'notifs')}>🔔${unread ? '<span class="dot"></span>' : ''}</button></div>
+    <div class="hpills"><span class="hpill">⭐ ${onboarded(p) ? 'Gold Tier' : 'New'}</span><button class="hpill" title="Kredits" ${ca('go', 'kredits')}><span class="k">K</span> ${Math.round(k.bal).toLocaleString('en-IN')}${k.held > 0 ? '<span style="font-size:10px;opacity:.85">·held</span>' : ''}</button><button class="hpill" title="Earnings this month" ${ca('go', 'payouts')}>👛 ${inr(monthNet)}</button></div></div>`;
   let body = '';
   body += onboarded(p) ? `<div class="pc" style="background:var(--green-s)"><div class="row"><span style="font-size:22px">🎉</span><div><b>Onboarding complete</b><div class="sm mut">You can start accepting jobs.</div></div></div></div>`
     : `<div class="pc"><div class="row"><h4 class="sp">Complete your onboarding</h4><span class="sm b" style="color:var(--red)">${doneN}/5</span></div><div class="prog mt8"><div style="width:${doneN * 20}%"></div></div>
@@ -1309,7 +1339,10 @@ PS.home = p => {
       ${c ? `<div class="mt8 sm">${monLabel(c.month)}: collected <b>${inr(c.collected)}</b> of ${inr(c.target)}</div><div class="prog green mt4"><div style="width:${Math.min(100, c.target ? c.collected / c.target * 100 : 100)}%"></div></div>` : ''}
       ${l.advance > 0 ? `<div class="xs mt8" style="color:var(--amber)">Kapston advance outstanding ${inr(l.advance)}</div>` : ''}</div>`;
   } else if (l && LIVE_LOAN.includes(l.status)) body += `<div class="pc" ${ca('go', 'status')} style="cursor:pointer"><div class="row"><span style="font-size:22px">⏳</span><div class="sp"><h4>EMI application</h4><div class="xs mut">${esc(loanAppLabel(l))}</div></div><span>›</span></div></div>`;
-  if (p.type !== 'Helper') { const k = krSummary(p); body += `<div class="pc" style="cursor:pointer" ${ca('go', 'kredits')}><div class="row"><span style="font-size:22px">👛</span><div class="sp"><div class="xs mut sb">KREDITS WALLET</div><div class="b" style="font-size:18px">${inr(k.bal)}</div>${k.held > 0 ? `<div class="xs" style="color:var(--amber)">${inr(k.held)} held for kit down payment · ${inr(k.avail)} available</div>` : '<div class="xs mut">Available balance</div>'}</div><span style="color:var(--red);font-weight:800">›</span></div></div>`; }
+  if (p.type !== 'Helper' && k.held > 0) body += `<div class="pc" style="cursor:pointer;border-color:#F6C9CA" ${ca('go', 'kredits')}><div class="row"><span class="k" style="font-weight:900;font-style:italic;color:var(--red)">K</span><div class="sp sm">${inr(k.held)} Kredits held for kit down payment · ${inr(k.avail)} available</div><span style="color:var(--red)">›</span></div></div>`;
+  if (onboarded(p)) { const h = hash(p.id); body = `<div class="hcard"><div class="tiles"><div class="tile"><div class="l">⭐ Ratings</div><div class="v">${(4 + (h % 9) / 10).toFixed(1)}</div></div><div class="tile"><div class="l">✅ Availability</div><div class="v">${88 + h % 10}%</div></div><div class="tile"><div class="l">📞 Partner Led Cancellations</div><div class="v">${h % 4}</div></div><div class="tile"><div class="l">🧰 Service Delivery</div><div class="v">${90 + h % 9}%</div></div></div>
+    <div class="row mt12"><div class="sp" style="font-weight:700;font-size:16px;line-height:1.2">Today's<br>Performance</div><div class="xs mut">${monLabel(S.cal.month)} earnings<br><b class="sm" style="color:#111">${inr(monthNet)}</b></div></div>
+    <div class="earn"><div class="sp"><div class="xs" style="opacity:.9">Total Earnings</div><div style="font-size:26px;font-weight:800">${inr(S.payouts.filter(x => x.pid === p.id).slice(-1)[0]?.gross || 0)}</div></div><div class="center"><div style="font-size:22px">💼</div><div class="xs"><b>${1 + h % 4}</b> Jobs</div></div></div></div>` + body.replace(/<div class="pc" style="background:var\(--green-s\)">[\s\S]*?<\/div><\/div><\/div><\/div>/, ''); }
   body += `<div class="grid2"><div class="pc" style="margin:0;cursor:pointer" ${ca('go', 'payouts')}><div class="xs mut sb">Payouts</div><div class="b mt4">${lastPay ? inr(lastPay.net) : '—'}</div><div class="xs mut">${lastPay ? 'Last · ' + fmtDw(lastPay.date) : 'No payouts yet'}</div></div>
     <div class="pc" style="margin:0;cursor:pointer" ${ca('go', 'notifs')}><div class="xs mut sb">Notifications</div><div class="b mt4">${unread} new</div><div class="xs mut">Tap to view</div></div></div>`;
   return {custom, body};
