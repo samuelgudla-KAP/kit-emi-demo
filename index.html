@@ -1441,7 +1441,7 @@ const LOAN_DOCS = [
   {id: 'PN', t: 'Demand promissory note', sigs: 1, d: 'Promise to repay the loan amount with interest on demand.'},
   {id: 'HYP', t: 'Deed of hypothecation (kit equipment)', sigs: 1, d: 'Kit items are hypothecated to the lender until the loan is repaid.'},
   {id: 'SAN', t: 'Sanction letter: borrower acceptance', sigs: 1, d: 'Amount, tenure, rate, security, margin, processing charges, share capital.'},
-  {id: 'KYC', t: 'Self-attested KYC: PAN, Aadhaar (front and back)', sigs: 3, d: 'Copies from verified KYC; Aadhaar masked to the last 4 digits.'},
+  {id: 'KYC', t: 'KYC copies from onboarding (self-attested)', sigs: 3, d: 'Already collected at onboarding and attached automatically: no re-upload. The signature is added as self-attestation.'},
   {id: 'GST', t: 'GST declaration to Kapston', sigs: 1, d: 'Declaration that the partner is or is not liable to register under GST.'},
   {id: 'SB', t: 'Savings account opening form', sigs: 1, d: 'Repayment account with the lender.'},
   {id: 'SPC', t: 'Specimen signature card', sigs: 2, d: 'Two specimen signatures for the account.'},
@@ -1453,6 +1453,9 @@ const LOAN_DOCS = [
   {id: 'SLIP', t: 'Pay-in / withdrawal slips', sigs: 1, d: 'Pre-signed slips for disbursal to Kapston as the merchant.'},
 ];
 const SIGN_DOCS = LOAN_DOCS.filter(d => d.sigs);
+/* Documents already collected during partner onboarding: reused and sent with the application, never asked again */
+const ONB_DOCS = p => [['PAN', 'PAN card', p.pan], ['AADHAAR_FRONT', 'Aadhaar front (masked)', 'XXXX XXXX ' + p.aadhaar4], ['AADHAAR_BACK', 'Aadhaar back (masked)', 'address side'], ['PHOTO', 'Photo / KYC selfie', 'used on account and membership forms'], ['BANK_PROOF', 'Bank account proof', 'penny-drop verified ••' + p.bank.acc.slice(-4)]];
+const onbList = p => `<div class="pc"><div class="row mb8"><h4 class="sp">Attached from your onboarding</h4>${bd('No upload needed', 'green')}</div>${ONB_DOCS(p).map(([k, t, v]) => `<div class="row" style="padding:5px 0"><span>📎</span><div class="sp"><div class="sm sb">${t}</div><div class="xs mut">${esc(v)}</div></div><span class="xs" style="color:var(--green)">✓ Verified</span></div>`).join('')}<div class="xs mut mt4">These go to ${esc(S.lender.name)} with your signed application.</div></div>`;
 const sigCount = () => sum(SIGN_DOCS, d => d.sigs);
 function docFields(id, p, a, pi) {
   const t = asgTerms(pi, a), pl = plan(a.plan), addr = `${p.city}, ${p.state}`, nom = a.nominee || {};
@@ -1465,15 +1468,15 @@ function docFields(id, p, a, pi) {
     PN: [['Borrower', p.name], ['Amount', inr(t.amt)], ['Interest', pl.noCost ? 'No-cost' : pl.rate + '% p.a.'], ['Payable to', S.lender.name], ['Place, date', `${p.city}, ${fmtD(S.today)}`]],
     HYP: [['Borrower', p.name], ['In favour of', S.lender.name], ['Equipment', pi.lines.map(l => `${l.name} × ${l.qty}`).join(', ')], ['Value', inr(pi.total)], ['PI', pi.no]],
     SAN: [['Borrower', p.name], ...loan, ['Down payment (margin)', inr(t.down)], ['Processing charges', t.c ? inr(t.c.proc) : '—'], ['Share capital', '2.5% of the loan, refundable on closure']],
-    KYC: [['PAN', p.pan], ['Aadhaar', 'XXXX XXXX ' + p.aadhaar4 + ' (masked)'], ['Verified by', 'SpringVerify / DigiLocker'], ['Attestation', 'Self-attested: front, back and PAN']],
+    KYC: [['Source', 'Partner onboarding KYC (already collected)'], ['PAN', p.pan], ['Aadhaar', 'XXXX XXXX ' + p.aadhaar4 + ' (masked, front and back)'], ['Photo', 'KYC selfie'], ['Bank proof', 'Penny-drop verified'], ['Verified by', 'SpringVerify / DigiLocker'], ['Attestation', 'Self-attested with the e-signature']],
     GST: [['Declarant', p.name], ['To', 'Kapston Home Services Pvt Ltd'], ['Declaration', 'Not liable to register under GST; will register and inform Kapston if that changes']],
-    SB: [...who, ['Account type', 'Savings'], ['Operation', 'Self']],
+    SB: [...who, ['Photo', 'From onboarding KYC'], ['Account type', 'Savings'], ['Operation', 'Self']],
     SPC: [['Account holder', p.name], ['Mode of operation', 'Self']],
     NOM: [['Depositor', p.name], ['Nominee', nom.name || '—'], ['Relationship', nom.rel || '—'], ['Nominee age', nom.age || '—']],
     ATM: [['Name on card', p.name.toUpperCase()], ['Mobile', p.mobile], ['Email', p.email], ['Date of birth', p.dob]],
     MOB: [['Customer', p.name], ['Registered mobile', p.mobile]],
     SMS: [['Customer', p.name], ['Mobile for alerts', p.mobile]],
-    MEM: [['Applicant', p.name], ['Age / DOB', p.dob], ['Occupation', 'Gig worker'], ['Address', addr], ['Nominee', nom.name ? `${nom.name} (${nom.rel})` : '—']],
+    MEM: [['Photo', 'From onboarding KYC'], ['Applicant', p.name], ['Age / DOB', p.dob], ['Occupation', 'Gig worker'], ['Address', addr], ['Nominee', nom.name ? `${nom.name} (${nom.rel})` : '—']],
     SLIP: [['Account holder', p.name], ['Purpose', 'Disbursal to Kapston (merchant) for kit purchase'], ['Amount', inr(t.amt)]],
   }[id];
 }
@@ -1491,6 +1494,7 @@ function docHtml(d, p, a, pi, sig) {
 function packHtml(p) {
   const a = asg(p), pi = piByNo(a.piNo), sig = a.esign?.sig;
   return `<h2>Loan document pack · ${esc(p.name)} (${p.id})</h2><p class="sm">${esc(S.lender.name)} · ${pi.no} · ${a.esign ? 'E-signed ' + fmtTs(a.esign.at) : 'Not signed'}</p>`
+    + `<h3>Attached from onboarding (already collected)</h3><table class="tbl mb12">${ONB_DOCS(p).map(([k, t, v]) => `<tr><td class="mono xs">${k}</td><td>${t}</td><td class="xs mut">${esc(v)}</td><td>${bd('Verified', 'green')}</td></tr>`).join('')}</table>`
     + LOAN_DOCS.map(d => `<div style="margin-bottom:14px;page-break-inside:avoid">${docHtml(d, p, a, pi, sig)}</div>`).join('')
     + (a.esign ? `<h3>E-sign audit trail</h3><table class="tbl"><tr><td>Signed at</td><td>${fmtTs(a.esign.at)}</td></tr><tr><td>Method</td><td>Drawn signature + OTP to ${p.mobile}</td></tr><tr><td>OTP ref</td><td>${a.esign.otpRef}</td></tr><tr><td>Device</td><td>${a.esign.device}</td></tr><tr><td>IP</td><td>${a.esign.ip}</td></tr><tr><td>Documents</td><td>${SIGN_DOCS.length} documents · ${sigCount()} signatures</td></tr></table>` : '');
 }
@@ -1542,12 +1546,12 @@ function sampleSig(name) {
 }
 PS.appform = p => {
   const a = p.kit.assign, pi = currentPI(p); if (!a || !pi) return {title: 'Loan documents', body: '<div class="empty">No kit assigned</div>'};
-  if (a.esign) return {title: 'Loan documents', sub: 'E-signed', body: `<div class="note green mb12">✓ ${SIGN_DOCS.length} documents e-signed ${fmtTs(a.esign.at)} · OTP ref ${a.esign.otpRef}</div>${LOAN_DOCS.map(d => `<div class="mb8">${docHtml(d, p, a, pi, a.esign.sig)}</div>`).join('')}`};
+  if (a.esign) return {title: 'Loan documents', sub: 'E-signed', body: onbList(p) + `<div class="note green mb12">✓ ${SIGN_DOCS.length} documents e-signed ${fmtTs(a.esign.at)} · OTP ref ${a.esign.otpRef}</div>${LOAN_DOCS.map(d => `<div class="mb8">${docHtml(d, p, a, pi, a.esign.sig)}</div>`).join('')}`};
   const seen = U.esSeen || [], c = U.consent || [], nom = a.nominee || {};
   const items = [`I agree to share my KYC (PAN, masked Aadhaar, selfie) and bank details with ${S.lender.name}.`, `I allow ${S.lender.name} to check my credit report.`, 'I authorise Kapston to deduct EMIs from my payouts, including any amount Kapston pays on my behalf.'];
   const step = (n, t, ok) => `<div class="row mb8"><div class="step" style="padding:0;border:0"><div class="n ${ok ? 'ok' : ''}">${ok ? '✓' : n}</div></div><h4 class="sp">${t}</h4></div>`;
   return {title: 'Sign loan documents', sub: `${S.lender.name} · ${SIGN_DOCS.length} documents`,
-    body: `<div class="note blue xs mb12">This replaces the paper loan file. Everything is filled from your KYC, bank details and kit. Read each document, then sign once: your signature is placed on all ${sigCount()} signature boxes.</div>
+    body: onbList(p) + `<div class="note blue xs mb12">This replaces the paper loan file. Everything is filled from your KYC, bank details and kit. Read each document, then sign once: your signature is placed on all ${sigCount()} signature boxes.</div>
       <div class="pc">${step(1, `Read documents (${seen.length}/${LOAN_DOCS.length})`, seen.length === LOAN_DOCS.length)}
         ${LOAN_DOCS.map(d => `<div class="row" style="padding:7px 0;border-bottom:1px solid var(--line2)"><span>${seen.includes(d.id) ? '✅' : '📄'}</span><div class="sp"><div class="sm sb">${esc(d.t)}</div><div class="xs mut">${d.sigs ? d.sigs + ' signature' + (d.sigs > 1 ? 's' : '') : 'Signed by Kapston'}</div></div><button class="btn sm" ${ca('esView', d.id)}>View</button></div>`).join('')}</div>
       <div class="pc">${step(2, 'Nominee', nom.name && nom.rel && nom.age)}
@@ -2059,7 +2063,7 @@ function submitRow(pid) {
   const t = asgTerms(pi, a);
   const l = newLoan(p, pi, plan(a.plan), a.tenure, t.amt);
   l.channel = 'Business batch · ' + a.batch; l.custom = a.custom; l.batch = a.batch;
-  l.docs = [a.esign ? 'LOAN_PACK_ESIGNED' : 'APPLICATION_FORM', 'BANK_STATEMENT', 'PAN', 'AADHAAR_MASKED', 'SELFIE']; if (a.esign) l.esign = {at: a.esign.at, otpRef: a.esign.otpRef, docs: a.esign.docs, hash: a.esign.hash};
+  l.docs = [a.esign ? 'LOAN_PACK_ESIGNED' : 'APPLICATION_FORM', 'BANK_STATEMENT', ...ONB_DOCS(p).map(x => x[0])]; if (a.esign) l.esign = {at: a.esign.at, otpRef: a.esign.otpRef, docs: a.esign.docs, hash: a.esign.hash};
   l.diffPaid = a.down; l.downPayId = a.downPayId;
   const ts = a.formAt || nowTs();
   l.consents = ['SHARE_KYC_WITH_LENDER', 'CREDIT_BUREAU_CHECK', 'PAYOUT_DEDUCTION_AUTHORISATION'].map(type => ({type, accepted_at: ts, ip: '—', app_version: 'Signed application form'}));
