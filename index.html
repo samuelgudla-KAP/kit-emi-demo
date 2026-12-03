@@ -319,7 +319,7 @@ pre.json{background:#14141A;color:#E6E6EA;border-radius:10px;padding:12px;font-f
    Kapston · Partner Kit Assignment & EMI — clickable prototype
    No backend: all state lives in this page (+ localStorage).
    ========================================================= */
-const LS = 'kapston_kit_emi_proto_v9';
+const LS = 'kapston_kit_emi_proto_v10';
 let S, U;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -416,6 +416,7 @@ function seed() {
   Object.assign(p('PRT2603CHNL5D').kit, {status:'WAIVED', path:'Own Kit'});
   // Suresh: active loan disbursed in Oct, Nov collection running
   seedActiveLoan();
+  seedPendingApprovals();
   S.notes = []; S.alerts = [];
   note('PRT2605CHNR2M', 'KYC verified', 'Your Aadhaar, PAN and selfie are verified. Next: choose your kit.');
   note('PRT2605CHNR2M', 'Bank account verified', 'Penny-drop successful for A/c ••••5678.');
@@ -431,6 +432,24 @@ function P(id, name, type, cat, city, state, o = {}) {
     kredits: {bal: o.kredits ?? (1500 + h % 2500), held: 0, txns: []},
     bgv: o.bgv || 'Clear', mg: !!o.mg, atRisk: false, active: true, reapplyAfter: null,
     kit: {status: type === 'Helper' ? 'NA' : 'NOT_STARTED', path: null, piNo: null, klr: null, orderId: null, rejectReason: null, history: []}};
+}
+/* Three EMI applications already accepted by the partner and waiting for Kapston L1 approval (demo for single + bulk approval) */
+function seedPendingApprovals() {
+  const auto = S.settings.autoLender; S.settings.autoLender = false;
+  const list = [['PRT2611HYDM4G', 'Mahesh Goud'], ['PRT2611HYDS7R', 'Swathi Rani'], ['PRT2611HYDR2B', 'Ramesh Babu']];
+  list.forEach(([id, name]) => S.partners.push(P(id, name, 'Individual', 'Cleaning', 'Hyderabad', 'Telangana', {bgv: 'Clear', kredits: 6000})));
+  assignBatch({cat: 'Cleaning', kitId: 'KIT-CLN-FULL', mode: 'EMI', plan: 'KIT6M', tenure: 6, downPct: 20, pick: list.map(x => x[0])});
+  list.forEach(([id], i) => {
+    const p = partner(id), a = p.kit.assign;
+    a.esign = {sig: null, at: nowTs(), otpRef: 'ESN' + (482200 + i), device: 'Kapston Partner app 4.12.0 (Android)', ip: '49.36.12.' + (40 + i), hash: {}, docs: [], consents: [0, 1, 2]};
+    a.form = true; a.stmt = true; a.nominee = {name: 'Nominee ' + (i + 1), rel: 'Spouse', age: '30'};
+    holdDown(id, 'Seed');
+    const l = loanBy(p.kit.klr); if (!l) return;
+    w1(l.klr, 'UNDER_REVIEW'); w1(l.klr, 'APPROVED');
+    l.selfie = {img: samplePhoto('#E8F5E9', '🙂'), score: 90 + i, liveness: 'PASS', pass: true, ref: 'SLF' + (510000 + i), at: nowTs(), attempts: 1}; l.selfieAttempts = 1;
+    acceptOffer(l.klr);
+  });
+  S.settings.autoLender = auto;
 }
 function samplePhoto(bg, emoji) {
   const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><rect width='120' height='120' fill='${bg}'/><text x='60' y='75' font-size='48' text-anchor='middle'>${emoji}</text></svg>`;
@@ -2332,7 +2351,7 @@ AP.apps = () => {
   if (f.cat) ls = ls.filter(l => partner(l.pid).cat === f.cat);
   const isAp = U.role === 'EMI Approver', sel = (f.sel || []).filter(k => { const l = loanBy(k); return l && l.status === 'KAPSTON_APPROVAL_PENDING'; });
   const pendMine = ls.filter(l => l.status === 'KAPSTON_APPROVAL_PENDING' && isAp && !canApproveLevel(l, U.approverUser));
-  const bulk = `<div class="card mb12"><div class="bdy row wrap"><div class="sp"><b>Bulk approval</b> <span class="xs mut">${isAp ? `Acting as ${esc(U.approverUser)} (${apLevels(U.approverUser)}). Tick applications waiting at your level, then approve or reject together.` : 'Switch to an EMI Approver (L1 / L2) to approve in bulk.'}</span></div>
+  const bulk = `<div class="card mb12"><div class="bdy row wrap"><div class="sp"><b>Bulk approval</b> <span class="xs mut">${isAp ? `Acting as ${esc(U.approverUser)} (${apLevels(U.approverUser)}). Tick applications waiting at your level, then approve or reject together.` : 'Only EMI Approvers can approve. Switch user to select applications:'}</span>${isAp ? '' : ` ${S.approver.l1.map(u => `<button class="btn sm" ${ca('asUser', 'EMI Approver|' + u)}>Act as ${esc(u)} (L1)</button>`).join(' ')} ${S.approver.l2.map(u => `<button class="btn sm" ${ca('asUser', 'EMI Approver|' + u)}>Act as ${esc(u)} (L2)</button>`).join(' ')}`}</div>
       ${isAp ? `<button class="btn sm" ${ca('bulkAll', pendMine.map(l => l.klr).join(','))}>${sel.length && sel.length === pendMine.length ? 'Clear' : 'Select all pending at my level'} (${pendMine.length})</button>` : ''}
       ${B(`✓ Approve selected (${sel.length})`, 'green sm', 'loanApprove', ca('bulkApprove'))} ${B(`Reject selected (${sel.length})`, 'out sm', 'loanApprove', ca('modal', {type: 'bulkReject'}))}</div></div>`;
   return ph('Loan Applications', 'Every EMI application, from submission to disbursal')
