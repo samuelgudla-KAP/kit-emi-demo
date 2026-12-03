@@ -1360,7 +1360,7 @@ function kitAssigned(p, a) {
   if (a.mode === 'EMI') {
     body += `<div class="sumline"><span class="mut">Down payment</span><span>${inr(t.down)} ${a.downPaid ? bd('Paid', 'green') : bd('Pending', 'amber')}</span></div><div class="sumline"><span class="mut">Loan amount</span><span>${inr(t.amt)}</span></div><div class="sumline"><span class="mut">Tenure</span><span>${a.tenure} months</span></div>${t.c ? `<div class="sumline"><span class="mut">Indicative EMI</span><span>${inr(t.c.emi)}/month · ≈ ${inr(t.c.perPayout)} per payout</span></div>` : ''}
       <div class="xs mut mt8">Final EMI will be confirmed by ${S.lender.name}. EMIs are deducted from your Mon/Wed/Fri payouts.</div></div>
-      <div class="pc"><h4 class="mb8">Before we apply to ${S.lender.name}</h4>${ck(a.form, 'Application form signed', `<button class="btn pri sm" ${ca('go', 'appform')}>Sign</button>`)}${ck(a.stmt, 'Bank statement uploaded', `<label class="btn pri sm">Upload<input type="file" accept=".pdf,image/*" class="hide" onchange="act('pStmt')"></label><button class="btn sm" ${ca('pStmt')}>Sample</button>`)}${ck(a.downPaid, `Down payment ${inr(a.down)} held in Kredits<div class="xs mut">Available Kredits ${inr(krAvail(p))} · deducted when you go live</div>`, krAvail(p) >= a.down - 0.005 ? `<button class="btn pri sm" ${ca('pHold')}>Use Kredits</button>` : `<button class="btn pri sm" ${ca('openPay', 'KREDIT_TOPUP', r2(a.down - krAvail(p)))}>Add ${inr(r2(a.down - krAvail(p)))}</button>`)}
+      <div class="pc"><h4 class="mb8">Before we apply to ${S.lender.name}</h4>${ck(a.form, `Loan documents e-signed<div class="xs mut">${a.esign ? `${SIGN_DOCS.length} documents · <a href="#" onclick="event.preventDefault();act('go','appform')">view</a>` : `${SIGN_DOCS.length} documents, one signature + OTP`}</div>`, `<button class="btn pri sm" ${ca('go', 'appform')}>Sign</button>`)}${ck(a.stmt, 'Bank statement uploaded', `<label class="btn pri sm">Upload<input type="file" accept=".pdf,image/*" class="hide" onchange="act('pStmt')"></label><button class="btn sm" ${ca('pStmt')}>Sample</button>`)}${ck(a.downPaid, `Down payment ${inr(a.down)} held in Kredits<div class="xs mut">Available Kredits ${inr(krAvail(p))} · deducted when you go live</div>`, krAvail(p) >= a.down - 0.005 ? `<button class="btn pri sm" ${ca('pHold')}>Use Kredits</button>` : `<button class="btn pri sm" ${ca('openPay', 'KREDIT_TOPUP', r2(a.down - krAvail(p)))}>Add ${inr(r2(a.down - krAvail(p)))}</button>`)}
       <div class="xs mut mt8">${asgReady(a) ? 'All done. Your application has moved to ' + S.lender.name + '.' : 'Complete these yourself, or with the Kapston team at the centre. Once all three are done, your application goes to ' + S.lender.name + ' automatically.'}</div></div>`;
     if (l) body += `<button class="btn pri block" ${ca('go', 'status')}>Track application</button>`;
   } else {
@@ -1428,17 +1428,139 @@ PS.plan = p => {
       + `<div class="xs mut">Final EMI is confirmed by ${S.lender.name}.</div>`,
     foot: `<button class="btn pri lg block ${U.plan ? '' : 'dis'}" ${ca('toConsent')}>Continue</button>`};
 };
+/* =========================================================
+   Digital loan document pack (replaces the paper pack the partner signs by hand).
+   Every document is prefilled from partner master, KYC, bank, PI and EMI terms.
+   The partner reviews each one, adds nominee details, gives the 3 consents, draws a signature once,
+   and confirms with an OTP. The signature is placed on every signature box; time, device, OTP ref and
+   a hash per document are stored as the e-sign audit trail. The signed pack goes to the lender with A1.
+   ========================================================= */
+const LOAN_DOCS = [
+  {id: 'VER', t: 'Service provider verification letter', by: 'Kapston', sigs: 0, d: 'Issued and signed by Kapston: confirms onboarding, KYC and BGV.'},
+  {id: 'APP', t: 'Application for short-term loan', sigs: 1, d: 'Borrower details, occupation, income, loan amount, purpose, repayment.'},
+  {id: 'PN', t: 'Demand promissory note', sigs: 1, d: 'Promise to repay the loan amount with interest on demand.'},
+  {id: 'HYP', t: 'Deed of hypothecation (kit equipment)', sigs: 1, d: 'Kit items are hypothecated to the lender until the loan is repaid.'},
+  {id: 'SAN', t: 'Sanction letter: borrower acceptance', sigs: 1, d: 'Amount, tenure, rate, security, margin, processing charges, share capital.'},
+  {id: 'KYC', t: 'Self-attested KYC: PAN, Aadhaar (front and back)', sigs: 3, d: 'Copies from verified KYC; Aadhaar masked to the last 4 digits.'},
+  {id: 'GST', t: 'GST declaration to Kapston', sigs: 1, d: 'Declaration that the partner is or is not liable to register under GST.'},
+  {id: 'SB', t: 'Savings account opening form', sigs: 1, d: 'Repayment account with the lender.'},
+  {id: 'SPC', t: 'Specimen signature card', sigs: 2, d: 'Two specimen signatures for the account.'},
+  {id: 'NOM', t: 'Nomination form (DA1)', sigs: 1, d: 'Nominee for the deposit account.'},
+  {id: 'ATM', t: 'ATM-cum-debit card application', sigs: 1, d: 'Debit card for the account.'},
+  {id: 'MOB', t: 'Mobile / SMS banking registration', sigs: 1, d: 'Registered mobile number for banking alerts.'},
+  {id: 'SMS', t: 'SMS alert registration', sigs: 1, d: 'Alerts on account debits and credits.'},
+  {id: 'MEM', t: "Membership application ('A' class shares)", sigs: 1, d: 'Membership needed to borrow from a co-operative bank; share capital deducted from the loan.'},
+  {id: 'SLIP', t: 'Pay-in / withdrawal slips', sigs: 1, d: 'Pre-signed slips for disbursal to Kapston as the merchant.'},
+];
+const SIGN_DOCS = LOAN_DOCS.filter(d => d.sigs);
+const sigCount = () => sum(SIGN_DOCS, d => d.sigs);
+function docFields(id, p, a, pi) {
+  const t = asgTerms(pi, a), pl = plan(a.plan), addr = `${p.city}, ${p.state}`, nom = a.nominee || {};
+  const loan = [['Loan amount', inr(t.amt)], ['Tenure', a.tenure + ' months'], ['Rate of interest', pl.noCost ? 'No-cost' : pl.rate + '% p.a.'], ['EMI (indicative)', t.c ? inr(t.c.emi) : '—'], ['Purpose', 'Purchase of service kit (' + pi.kitName + ')'], ['Security', `Hypothecation of kit equipment worth ${inr(pi.total)}`]];
+  const who = [['Name', p.name], ['Partner ID', p.id], ['Address', addr], ['Mobile', p.mobile], ['PAN', p.pan], ['Aadhaar', 'XXXX XXXX ' + p.aadhaar4]];
+  const bank = [['Bank account', '••' + p.bank.acc.slice(-4) + ' · ' + p.bank.ifsc]];
+  return {
+    VER: [...who.slice(0, 3), ['Onboarded with', 'Kapston Home Services Pvt Ltd'], ['Service', p.cat], ['KYC', 'Verified'], ['BGV', p.bgv]],
+    APP: [...who, ['Occupation', 'Gig worker (Kapston partner, ' + p.cat + ')'], ...bank, ['Income', 'Earnings from Kapston payouts (Mon/Wed/Fri)'], ...loan],
+    PN: [['Borrower', p.name], ['Amount', inr(t.amt)], ['Interest', pl.noCost ? 'No-cost' : pl.rate + '% p.a.'], ['Payable to', S.lender.name], ['Place, date', `${p.city}, ${fmtD(S.today)}`]],
+    HYP: [['Borrower', p.name], ['In favour of', S.lender.name], ['Equipment', pi.lines.map(l => `${l.name} × ${l.qty}`).join(', ')], ['Value', inr(pi.total)], ['PI', pi.no]],
+    SAN: [['Borrower', p.name], ...loan, ['Down payment (margin)', inr(t.down)], ['Processing charges', t.c ? inr(t.c.proc) : '—'], ['Share capital', '2.5% of the loan, refundable on closure']],
+    KYC: [['PAN', p.pan], ['Aadhaar', 'XXXX XXXX ' + p.aadhaar4 + ' (masked)'], ['Verified by', 'SpringVerify / DigiLocker'], ['Attestation', 'Self-attested: front, back and PAN']],
+    GST: [['Declarant', p.name], ['To', 'Kapston Home Services Pvt Ltd'], ['Declaration', 'Not liable to register under GST; will register and inform Kapston if that changes']],
+    SB: [...who, ['Account type', 'Savings'], ['Operation', 'Self']],
+    SPC: [['Account holder', p.name], ['Mode of operation', 'Self']],
+    NOM: [['Depositor', p.name], ['Nominee', nom.name || '—'], ['Relationship', nom.rel || '—'], ['Nominee age', nom.age || '—']],
+    ATM: [['Name on card', p.name.toUpperCase()], ['Mobile', p.mobile], ['Email', p.email], ['Date of birth', p.dob]],
+    MOB: [['Customer', p.name], ['Registered mobile', p.mobile]],
+    SMS: [['Customer', p.name], ['Mobile for alerts', p.mobile]],
+    MEM: [['Applicant', p.name], ['Age / DOB', p.dob], ['Occupation', 'Gig worker'], ['Address', addr], ['Nominee', nom.name ? `${nom.name} (${nom.rel})` : '—']],
+    SLIP: [['Account holder', p.name], ['Purpose', 'Disbursal to Kapston (merchant) for kit purchase'], ['Amount', inr(t.amt)]],
+  }[id];
+}
+function docHtml(d, p, a, pi, sig) {
+  const f = docFields(d.id, p, a, pi);
+  const box = (lab) => sig ? `<div style="display:inline-block;text-align:center;margin:6px 10px 0 0"><img src="${sig}" style="height:46px;border-bottom:1px solid #999"><div class="xs mut">${lab}</div></div>`
+    : `<div style="display:inline-block;width:130px;height:46px;border:1.5px dashed var(--red);border-radius:6px;margin:6px 10px 0 0;text-align:center;line-height:46px" class="xs" ><span style="color:var(--red)">✍ ${lab}</span></div>`;
+  const labs = d.id === 'KYC' ? ['PAN', 'Aadhaar front', 'Aadhaar back'] : d.id === 'SPC' ? ['Specimen 1', 'Specimen 2'] : ['Signature of borrower'];
+  return `<div style="border:1px solid var(--line);border-radius:10px;padding:12px;background:#fff">
+    <div class="xs mut sb">${d.by === 'Kapston' ? 'KAPSTON HOME SERVICES PVT LTD' : esc(S.lender.name).toUpperCase()}</div><div class="b mt4">${esc(d.t)}</div><div class="xs mut mb8">${esc(d.d)}</div>
+    ${f.map(([k, v]) => `<div class="sumline xs"><span class="mut">${k}</span><span style="text-align:right;max-width:60%">${esc(v)}</span></div>`).join('')}
+    <div class="mt8">${d.sigs ? labs.map(box).join('') : `<div class="xs" style="color:var(--green)">✓ Signed by Kapston (authorised signatory)</div>`}</div>
+    ${sig && d.sigs ? `<div class="xs mut mt4">E-signed ${fmtTs(a.esign.at)} · OTP ref ${a.esign.otpRef} · doc hash ${a.esign.hash[d.id]}</div>` : ''}</div>`;
+}
+function packHtml(p) {
+  const a = asg(p), pi = piByNo(a.piNo), sig = a.esign?.sig;
+  return `<h2>Loan document pack · ${esc(p.name)} (${p.id})</h2><p class="sm">${esc(S.lender.name)} · ${pi.no} · ${a.esign ? 'E-signed ' + fmtTs(a.esign.at) : 'Not signed'}</p>`
+    + LOAN_DOCS.map(d => `<div style="margin-bottom:14px;page-break-inside:avoid">${docHtml(d, p, a, pi, sig)}</div>`).join('')
+    + (a.esign ? `<h3>E-sign audit trail</h3><table class="tbl"><tr><td>Signed at</td><td>${fmtTs(a.esign.at)}</td></tr><tr><td>Method</td><td>Drawn signature + OTP to ${p.mobile}</td></tr><tr><td>OTP ref</td><td>${a.esign.otpRef}</td></tr><tr><td>Device</td><td>${a.esign.device}</td></tr><tr><td>IP</td><td>${a.esign.ip}</td></tr><tr><td>Documents</td><td>${SIGN_DOCS.length} documents · ${sigCount()} signatures</td></tr></table>` : '');
+}
+let SIGPAD = null;
+function sigHook() {
+  const c = $('sigPad'); if (!c || !c.getContext) return;
+  const g = c.getContext('2d'); g.lineWidth = 2.4; g.lineCap = 'round'; g.strokeStyle = '#1D2B6B';
+  if (U.sigDraft) { const im = new Image(); im.onload = () => g.drawImage(im, 0, 0); im.src = U.sigDraft; }
+  let down = false, last = null;
+  const pt = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
+  c.onpointerdown = e => { down = true; last = pt(e); c.setPointerCapture(e.pointerId); };
+  c.onpointermove = e => { if (!down) return; const q = pt(e); g.beginPath(); g.moveTo(...last); g.lineTo(...q); g.stroke(); last = q; };
+  c.onpointerup = () => { if (!down) return; down = false; U.sigDraft = c.toDataURL('image/png'); save(); };
+}
+Object.assign(ACT, {
+  esView(id) { U.sheet = {type: 'esDoc', id}; U.esSeen = [...new Set([...(U.esSeen || []), id])]; },
+  esNext() { const i = LOAN_DOCS.findIndex(d => d.id === U.sheet.id), n = LOAN_DOCS[i + 1]; if (n) ACT.esView(n.id); else U.sheet = null; },
+  esNom(f, v) { const a = me().kit.assign; a.nominee = a.nominee || {}; a.nominee[f] = v; },
+  esClear() { U.sigDraft = null; },
+  esSample() { U.sigDraft = sampleSig(me().name); },
+  esStart() {
+    const p = me(), a = p.kit.assign;
+    const unseen = LOAN_DOCS.filter(d => !(U.esSeen || []).includes(d.id)); if (unseen.length) return `Open and read all documents first (${unseen.length} left)`;
+    if (!a.nominee?.name || !a.nominee?.rel || !a.nominee?.age) return 'Add nominee name, relationship and age';
+    if ((U.consent || []).length < 3) return 'All three consents are required';
+    if (!U.sigDraft) return 'Draw your signature';
+    const otp = String(rnd(100000, 999999)); U.sheet = {type: 'esOtp', otp};
+    note(p.id, 'OTP to e-sign loan documents', `Your OTP is ${otp}. Do not share it.`, null);
+    toast(`📱 OTP sent to ${p.mobile} (demo OTP: ${otp})`, 5000);
+  },
+  esVerify() {
+    const p = me(), a = p.kit.assign;
+    if (val('esOtp') !== U.sheet.otp) return 'Incorrect OTP';
+    const hash = {}; SIGN_DOCS.forEach(d => hash[d.id] = (hash32(d.id + p.id + a.piNo + S.today)).toString(16).slice(0, 8));
+    a.esign = {sig: U.sigDraft, at: nowTs(), otpRef: 'ESN' + rnd(100000, 999999), device: 'Kapston Partner app 4.12.0 (Android)', ip: '49.36.' + rnd(10, 250) + '.' + rnd(2, 250), hash, docs: SIGN_DOCS.map(d => d.id), consents: [0, 1, 2]};
+    a.form = true; a.formAt = a.esign.at; a.formBy = 'Partner e-sign (OTP)';
+    audit(p.id, `Loan document pack e-signed: ${SIGN_DOCS.length} documents, ${sigCount()} signatures`, a.esign.otpRef);
+    alertA('Ops', `${p.name} e-signed the loan document pack`);
+    U.sheet = null; U.consent = []; U.esSeen = []; U.sigDraft = null; ACT.back(); toast('✅ All documents e-signed'); autoSubmit(p.id);
+  },
+  esPack(pid) { printHtml('Loan pack ' + pid, packHtml(partner(pid))); },
+  esViewAdmin(pid) { U.modal = {type: 'esPack', pid}; },
+  esSendLink(pid) { const p = partner(pid); note(pid, 'Sign your loan documents', `${SIGN_DOCS.length} documents are ready to e-sign in the app.`, 'kit'); asg(p).esLink = nowTs(); toast('E-sign link sent to partner app'); },
+});
+const hash32 = s => hash(s) || 1;
+function sampleSig(name) {
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='300' height='120'><text x='20' y='78' font-family='Brush Script MT, cursive' font-style='italic' font-size='46' fill='%231D2B6B'>${esc(name.split(' ')[0])}</text></svg>`;
+  return 'data:image/svg+xml;utf8,' + svg.replace(/#/g, '%23');
+}
 PS.appform = p => {
-  const a = p.kit.assign, pi = currentPI(p); if (!a || !pi) return {title: 'Application form', body: '<div class="empty">No kit assigned</div>'};
-  const t = asgTerms(pi, a), c = U.consent || [];
+  const a = p.kit.assign, pi = currentPI(p); if (!a || !pi) return {title: 'Loan documents', body: '<div class="empty">No kit assigned</div>'};
+  if (a.esign) return {title: 'Loan documents', sub: 'E-signed', body: `<div class="note green mb12">✓ ${SIGN_DOCS.length} documents e-signed ${fmtTs(a.esign.at)} · OTP ref ${a.esign.otpRef}</div>${LOAN_DOCS.map(d => `<div class="mb8">${docHtml(d, p, a, pi, a.esign.sig)}</div>`).join('')}`};
+  const seen = U.esSeen || [], c = U.consent || [], nom = a.nominee || {};
   const items = [`I agree to share my KYC (PAN, masked Aadhaar, selfie) and bank details with ${S.lender.name}.`, `I allow ${S.lender.name} to check my credit report.`, 'I authorise Kapston to deduct EMIs from my payouts, including any amount Kapston pays on my behalf.'];
-  return {title: 'EMI application form', sub: S.lender.name,
-    body: `<div class="pc sm"><div class="xs mut sb mb8">APPLICANT</div><div class="sumline"><span class="mut">Name (as per PAN)</span><span>${esc(p.name)}</span></div><div class="sumline"><span class="mut">PAN</span><span class="mono">${p.pan}</span></div><div class="sumline"><span class="mut">Mobile</span><span>${p.mobile}</span></div><div class="sumline"><span class="mut">Bank</span><span class="mono">••${p.bank.acc.slice(-4)} · ${p.bank.ifsc}</span></div></div>
-      <div class="pc sm"><div class="xs mut sb mb8">LOAN</div><div class="sumline"><span class="mut">Kit value (PI)</span><span>${inr(pi.total)} <a href="#" class="xs" onclick="event.preventDefault();act('checkPI','${pi.no}')">open PI</a></span></div><div class="sumline"><span class="mut">Down payment</span><span>${inr(t.down)}</span></div><div class="sumline"><span class="mut">Loan amount</span><span class="b">${inr(t.amt)}</span></div><div class="sumline"><span class="mut">Tenure</span><span>${a.tenure} months</span></div>${t.c ? `<div class="sumline"><span class="mut">Indicative EMI</span><span>${inr(t.c.emi)}/month</span></div>` : ''}${U.piChecked ? '<div class="xs mt4" style="color:var(--green)">✓ PI checked</div>' : '<div class="xs mt4" style="color:var(--red)">Open and check the PI before signing</div>'}</div>
-      <div class="pc">${items.map((x, i) => `<label class="chk mb12"><input type="checkbox" ${c.includes(i) ? 'checked' : ''} onchange="act('tickConsent',${i})"><span class="sm">${x}</span></label>`).join('')}</div>
-      <div class="note blue xs">Signing stores the time and app version as your e-signature on this form.</div>`,
-    foot: `<button class="btn pri lg block ${c.length === 3 && U.piChecked ? '' : 'dis'}" ${ca('pSign')}>✍️ Sign application form</button>`};
+  const step = (n, t, ok) => `<div class="row mb8"><div class="step" style="padding:0;border:0"><div class="n ${ok ? 'ok' : ''}">${ok ? '✓' : n}</div></div><h4 class="sp">${t}</h4></div>`;
+  return {title: 'Sign loan documents', sub: `${S.lender.name} · ${SIGN_DOCS.length} documents`,
+    body: `<div class="note blue xs mb12">This replaces the paper loan file. Everything is filled from your KYC, bank details and kit. Read each document, then sign once: your signature is placed on all ${sigCount()} signature boxes.</div>
+      <div class="pc">${step(1, `Read documents (${seen.length}/${LOAN_DOCS.length})`, seen.length === LOAN_DOCS.length)}
+        ${LOAN_DOCS.map(d => `<div class="row" style="padding:7px 0;border-bottom:1px solid var(--line2)"><span>${seen.includes(d.id) ? '✅' : '📄'}</span><div class="sp"><div class="sm sb">${esc(d.t)}</div><div class="xs mut">${d.sigs ? d.sigs + ' signature' + (d.sigs > 1 ? 's' : '') : 'Signed by Kapston'}</div></div><button class="btn sm" ${ca('esView', d.id)}>View</button></div>`).join('')}</div>
+      <div class="pc">${step(2, 'Nominee', nom.name && nom.rel && nom.age)}
+        <div class="fld mb8"><label class="xs">Nominee name</label><input class="inp" value="${esc(nom.name || '')}" onchange="act('esNom','name',this.value)"></div>
+        <div class="grid2"><div class="fld"><label class="xs">Relationship</label><select class="inp" onchange="act('esNom','rel',this.value)"><option value="">Select</option>${['Spouse', 'Father', 'Mother', 'Son', 'Daughter', 'Brother', 'Sister'].map(r => `<option ${nom.rel === r ? 'selected' : ''}>${r}</option>`).join('')}</select></div><div class="fld"><label class="xs">Age</label><input class="inp" type="number" value="${esc(nom.age || '')}" onchange="act('esNom','age',this.value)"></div></div></div>
+      <div class="pc">${step(3, 'Consents', c.length === 3)}${items.map((x, i) => `<label class="chk mb12"><input type="checkbox" ${c.includes(i) ? 'checked' : ''} onchange="act('tickConsent',${i})"><span class="sm">${x}</span></label>`).join('')}</div>
+      <div class="pc">${step(4, 'Your signature', !!U.sigDraft)}<div class="xs mut mb8">Sign inside the box with your finger.</div>
+        <canvas id="sigPad" width="600" height="240" style="width:100%;height:130px;border:1.5px dashed var(--line);border-radius:12px;background:#FCFCFD;touch-action:none"></canvas>
+        <div class="row mt8"><button class="btn sm" ${ca('esClear')}>Clear</button><span class="sp"></span><a href="#" class="xs" onclick="event.preventDefault();act('esSample')">Demo: sample signature</a></div></div>
+      <div class="note xs">You will get an OTP on ${p.mobile} to confirm. Signing stores the time, device, IP and OTP reference as your e-signature.</div>`,
+    foot: `<button class="btn pri lg block" ${ca('esStart')}>✍️ Sign all ${SIGN_DOCS.length} documents</button>`};
 };
+
 PS.consent = p => {
   const c = U.consent || [];
   const pi = currentPI(p), pl = U.plan && plan(U.plan.code), calc = pl && calcLoan(pl, U.loanAmt, U.plan.t), down = r2(pi.total - U.loanAmt);
@@ -1561,7 +1683,7 @@ function renderSheet(p) {
   const s = U.sheet; if (!s) return '';
   let h = '';
   if (s.type === 'pay') {
-    const title = {FULL: 'Pay for your kit', DOWN_PAYMENT: 'Pay down payment', FORECLOSURE: 'Foreclose loan'}[s.purpose];
+    const title = {FULL: 'Pay for your kit', DOWN_PAYMENT: 'Pay down payment', FORECLOSURE: 'Foreclose loan', KREDIT_TOPUP: 'Add Kredits for down payment'}[s.purpose];
     h = s.failed ? `<div class="center"><div style="font-size:40px">❌</div><h4>Payment failed</h4><div class="sm mut mb12">Bank declined the transaction. ${s.purpose === 'FULL' ? 'Your PI is still valid.' : ''}</div><button class="btn pri block" onclick="U.sheet.failed=false;render()">Retry</button></div>`
       : `<div class="row mb12"><h4 class="sp">${title}</h4><b style="font-size:18px">${inr(s.amount)}</b></div><div class="xs mut mb8">Secure payment · Kapston payment gateway</div>
       ${['UPI', 'Card', 'Net banking'].map(m => `<label class="choice row" style="margin-bottom:8px;padding:12px;${s.method === m ? 'border-color:var(--red)' : ''}"><input type="radio" name="pm" ${s.method === m ? 'checked' : ''} onchange="act('payMethod','${m}')" style="accent-color:var(--red)"> <span class="sb">${{UPI: '📱 UPI', Card: '💳 Debit / credit card', 'Net banking': '🏦 Net banking'}[m]}</span></label>`).join('')}
@@ -1590,6 +1712,14 @@ function renderSheet(p) {
         : `<div class="center"><div class="selfieimg bad" style="background-image:url('${r.img}');width:110px;height:110px"></div><h4 class="mt8">Selfie didn't match</h4><div class="xs mut">${r.liveness === 'FAIL' ? 'Liveness check failed. ' : ''}Face match ${r.score}% (needs ${SELFIE_MIN}%).</div></div>
         ${left > 0 ? `<button class="btn pri lg block mt12" ${ca('retake')}>Try again (${left} left)</button>` : `<div class="note red mt12 xs">Too many attempts. Our team will contact you, or call support.</div><button class="btn block mt8" onclick="toast('Support ticket raised · we will call you')">Contact support</button>`}`;
     }
+  } else if (s.type === 'esDoc') {
+    const a = p.kit.assign, pi = currentPI(p), d = LOAN_DOCS.find(x => x.id === s.id), i = LOAN_DOCS.indexOf(d);
+    h = `<div class="row mb8"><span class="xs mut sp">Document ${i + 1} of ${LOAN_DOCS.length}</span><button class="x" ${ca('closeSheet')}>✕</button></div>${docHtml(d, p, a, pi, null)}
+      <button class="btn pri block mt12" ${ca('esNext')}>${i < LOAN_DOCS.length - 1 ? 'I have read this · next ›' : 'Done'}</button>`;
+  } else if (s.type === 'esOtp') {
+    h = `<h4 class="mb8">Confirm with OTP</h4><div class="sm mut mb12">Enter the 6-digit OTP sent to ${p.mobile} to e-sign ${SIGN_DOCS.length} documents.</div>
+      <input id="esOtp" class="inp center" style="font-size:20px;letter-spacing:6px" maxlength="6" inputmode="numeric" placeholder="••••••">
+      <div class="xs mut mt8">Demo OTP: <b>${s.otp}</b></div><button class="btn pri lg block mt12" ${ca('esVerify')}>Verify & sign</button>`;
   } else if (s.type === 'confirmDecline') {
     h = `<h4>Decline this offer?</h4><div class="sm mut mb12">We'll cancel the application with ${S.lender.name}. You can pay in full now, or reapply for EMI after 30 days.</div><div class="row"><button class="btn block" ${ca('closeSheet')}>Keep offer</button><button class="btn pri block" ${ca('confirmDecline')}>Decline</button></div>`;
   } else if (s.type === 'foreclose') {
@@ -1929,7 +2059,7 @@ function submitRow(pid) {
   const t = asgTerms(pi, a);
   const l = newLoan(p, pi, plan(a.plan), a.tenure, t.amt);
   l.channel = 'Business batch · ' + a.batch; l.custom = a.custom; l.batch = a.batch;
-  l.docs = ['APPLICATION_FORM', 'BANK_STATEMENT', 'PAN', 'AADHAAR_MASKED', 'SELFIE'];
+  l.docs = [a.esign ? 'LOAN_PACK_ESIGNED' : 'APPLICATION_FORM', 'BANK_STATEMENT', 'PAN', 'AADHAAR_MASKED', 'SELFIE']; if (a.esign) l.esign = {at: a.esign.at, otpRef: a.esign.otpRef, docs: a.esign.docs, hash: a.esign.hash};
   l.diffPaid = a.down; l.downPayId = a.downPayId;
   const ts = a.formAt || nowTs();
   l.consents = ['SHARE_KYC_WITH_LENDER', 'CREDIT_BUREAU_CHECK', 'PAYOUT_DEDUCTION_AUTHORISATION'].map(type => ({type, accepted_at: ts, ip: '—', app_version: 'Signed application form'}));
@@ -2015,7 +2145,7 @@ AP.kitob = () => {
       if (a.status === 'LOAN_FAILED') open = false;
       const checks = a.status === 'LOAN_FAILED' ? `<span class="xs" style="color:var(--red)">EMI not approved · DP ${inr(a.dp?.amount || 0)} held in Kredits</span>` : a.mode !== 'EMI' ? (open ? `${B('Send payment link', 'sm', 'kitAssist', ca('kbSendLink', p.id))} ${B('Collected at centre', 'sm', 'kitAssist', ca('kbPayCentre', p.id))}${a.linkSent ? '<div class="xs mut">Link sent</div>' : ''}` : '<span class="xs mut">Paid</span>')
         : a.status === 'SUBMITTED' ? `<span class="xs mut">Form ✓ · Statement ✓ · Down ✓</span>${l && l.status === 'INFO_REQUIRED' ? `<div class="mt4">${(l.infoReq || []).map(d => B('Upload ' + d, 'sm pri', 'kitAssist', ca('bizUpload', l.klr, d))).join(' ')}</div>` : ''}`
-        : `<div class="row wrap" style="gap:4px">${a.form ? bd('✓ Form signed', 'green') : B('Form signed', 'sm', 'kitAssist', ca('kbCheck', p.id, 'form'))}${a.stmt ? bd('✓ Bank statement', 'green') : B('Upload statement', 'sm', 'kitAssist', ca('kbCheck', p.id, 'stmt'))}${a.downPaid ? bd('✓ DP held (Kredits)', 'green') : B('Hold DP in Kredits', 'sm', 'kitAssist', ca('kbDown', p.id))}</div>`;
+        : `<div class="row wrap" style="gap:4px">${a.esign ? `${bd('✓ Docs e-signed', 'green')}<button class="btn sm ghost" ${ca('esViewAdmin', p.id)}>View pack</button>` : a.form ? bd('✓ Form signed (paper)', 'green') : `${B('Send e-sign link', 'sm', 'kitAssist', ca('esSendLink', p.id))}${a.esLink ? '<span class="xs mut">link sent</span>' : ''}${B('Paper signed', 'sm ghost', 'kitAssist', ca('kbCheck', p.id, 'form'))}`}${a.stmt ? bd('✓ Bank statement', 'green') : B('Upload statement', 'sm', 'kitAssist', ca('kbCheck', p.id, 'stmt'))}${a.downPaid ? bd('✓ DP held (Kredits)', 'green') : B('Hold DP in Kredits', 'sm', 'kitAssist', ca('kbDown', p.id))}</div>`;
       const failed = a.status === 'LOAN_FAILED';
       const actions = failed ? `${B('Partner buys on cash', 'sm pri', 'kitAssist', ca('kbCash', p.id))} ${B('Declined · refund Kredits', 'sm out', 'kitAssist', ca('kbDeclined', p.id))}` : open ? `${B('Modify kit', 'sm ghost', 'kitAssist', ca('kbKit', p.id))}${a.mode === 'EMI' ? B('Edit terms', 'sm ghost', 'kitAssist', ca('kbTerms', p.id)) + B('Switch to full', 'sm ghost', 'kitAssist', ca('kbToFull', p.id)) : ''}${B('Remove', 'sm ghost', 'kitAssist', ca('kbRemove', p.id))}` : (l ? `<button class="btn sm ghost" ${ca('aGo', 'appD', {klr: l.klr})}>${l.klr} ›</button>` : '');
       return `<tr><td>${p.name}<div class="xs mut mono">${p.id}</div></td><td class="mono xs">${a.batch}</td><td>${esc(kit.name)}<div class="xs"><a href="#" onclick="event.preventDefault();act('showPI','${a.piNo}')">${a.piNo}</a></div></td><td class="num">${pi ? inr(pi.total) : '—'}</td>
@@ -2388,6 +2518,7 @@ function renderModal() {
       ${r.status === 'Under review' ? `<div class="fld mt16"><label>Reject reason (mandatory to reject)</label><input id="okReason" class="inp" placeholder="e.g. Vacuum cleaner not visible in photos"></div>` : `<div class="note mt12">${r.status}${r.reason ? ': ' + esc(r.reason) : ''} · by ${r.decidedBy}</div>`}`;
     if (r.status === 'Under review') foot = `${B('Reject', 'out', 'ownKit', ca('okReject', r.id))}${B('Approve → Kit step Waived', 'green', 'ownKit', ca('okApprove', r.id))}`; }
   if (m.type === 'reject') { title = 'Reject application ' + m.klr; body = `<div class="fld"><label>Reason (mandatory, sent to lender as cancel · A5)</label><textarea id="rjReason" class="inp"></textarea></div>`; foot = `<button class="btn" ${ca('closeModal')}>Cancel</button><button class="btn pri" ${ca('rejectApp', m.klr)}>Reject</button>`; }
+  if (m.type === 'esPack') { const p = partner(m.pid); wide = true; title = 'Loan document pack · ' + p.name; body = packHtml(p); foot = `<button class="btn pri" ${ca('esPack', p.id)}>⬇ Download signed PDF</button>`; }
   if (m.type === 'kbDown') { const p = partner(m.pid), a = p.kit.assign, av = krAvail(p), short = r2(Math.max(0, a.down - av)); title = 'Down payment from Kredits · ' + p.name;
     body = `<div class="statbox mb12"><div class="sumline"><span class="mut">Kredits balance</span><span>${inr(kr(p).bal)}</span></div><div class="sumline"><span class="mut">Already held</span><span>${inr(kr(p).held)}</span></div><div class="sumline"><span class="mut">Available</span><span class="b">${inr(av)}</span></div><div class="sumline tot"><span>Down payment to hold</span><span>${inr(a.down)}</span></div></div>
       ${short > 0 ? `<div class="note mb12 xs">Short by ${inr(short)}. Collect a Kredits top-up first.</div>` : ''}<div class="grid3"><div class="fld"><label>Top-up amount</label><input id="kbdTop" type="number" class="inp" value="${short || ''}" placeholder="0"></div><div class="fld"><label>Method</label><select id="kbdMethod" class="inp"><option>UPI (Kapston QR)</option><option>Card (POS)</option><option>Cash</option></select></div><div class="fld"><label>Top-up reference</label><input id="kbdRef" class="inp" placeholder="UTR / slip no."></div></div>
@@ -2490,7 +2621,7 @@ function render() {
   else main = `<div style="display:grid;grid-template-columns:430px 1fr;align-items:start"><div style="position:sticky;top:var(--toph);padding:20px 0 20px 20px;height:calc(100vh - var(--toph));overflow:auto"><div class="phonewrap">${renderPhone()}<select class="inp" style="width:370px" onchange="act('switchPartner',this.value)">${S.partners.map(x => `<option value="${x.id}" ${x.id === U.pid ? 'selected' : ''}>📱 ${x.name} · ${x.type} · ${x.cat} · ${KIT_LABEL[x.kit.status]}</option>`).join('')}</select></div></div><div>${renderAdmin()}</div></div>`;
   $('app').innerHTML = top + main;
   $('modal').innerHTML = renderModal();
-  camHook();
+  camHook(); sigHook();
   if (sy != null && $('pbody')) $('pbody').scrollTop = sy;
   window.scrollTo(0, wy);
 }
