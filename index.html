@@ -319,7 +319,7 @@ pre.json{background:#14141A;color:#E6E6EA;border-radius:10px;padding:12px;font-f
    Kapston · Partner Kit Assignment & EMI — clickable prototype
    No backend: all state lives in this page (+ localStorage).
    ========================================================= */
-const LS = 'kapston_kit_emi_proto_v10';
+const LS = 'kapston_kit_emi_proto_v11';
 let S, U;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -392,7 +392,7 @@ function seed() {
       {code:'KIT6M',name:'Kit EMI Standard',tenures:[3,6,9,12],min:3000,max:60000,rate:18,noCost:false,memPct:2.5,docFee:249,procPct:2,feePayer:'Partner',from:'2026-11-01',to:'2027-03-31',active:true},
       {code:'KIT3NC',name:'No-cost EMI 3 months',tenures:[3],min:5000,max:20000,rate:0,noCost:true,memPct:0,docFee:0,procPct:2,feePayer:'Kapston',from:'2026-10-01',to:'2026-12-31',active:true},
     ],
-    rules: {minPay: 500, shortfallApprover: 'Finance L1', escalation: 2, mgDefault: 'Off; per partner with approval'},
+    rules: {minPay: 0, maxEmiPct: 80, shortfallApprover: 'Finance L1', escalation: 2, mgDefault: 'Off; per partner with approval'},
     approver: {levels: 2, l1: ['Arjun Mehta'], l2: ['Neha Iyer'], sla: 24, reminder: true},
     partners: [
       P('PRT2605CHNR2M','Ravi Kumar','Individual','Cleaning','Hyderabad','Telangana',{bgv:'Clear',mg:true,kredits:1200}),
@@ -639,7 +639,7 @@ function payoutRow(p, gross, idx, dates) {
   if (c) {
     const nLeft = dates.length - idx, remaining = Math.max(0, r2(c.target - c.collected));
     share = remaining > 0 ? ceil2(remaining / nLeft) : 0;
-    cap = Math.max(0, r2(afterOther - S.rules.minPay));
+    cap = Math.max(0, Math.min(r2(afterOther - (S.rules.minPay || 0)), r2(gross * (S.rules.maxEmiPct ?? 80) / 100))); // Finance: EMI <= 80% of the payout, partner keeps >= 20%
     emi = r2(Math.min(share, cap, remaining));
     const a = U?.payAdj?.[p.id];
     if (a && a.amt != null && a.amt < emi) { emi = r2(Math.max(0, a.amt)); adj = a.reason; }
@@ -1062,7 +1062,7 @@ function w3(klr, override) {
   const approved = l.offer.sanctioned, net = override ?? approved;
   l.lan = 'LAN00' + nx('lan'); l.utr = utr('UTIB'); l.disbursedAt = nowTs(); l.disbursed = approved; l.net = net;
   const calc = calcLoan(pl, approved, l.tenure);
-  l.emi = l.offer.emi; l.firstColl = addMon(l.offer.firstEmi.slice(0, 7), -1);
+  l.emi = l.offer.emi; l.firstColl = addMon(l.offer.firstEmi.slice(0, 7), -1); l.membership = calc.partnerPays ? calc.mem : 0;
   l.schedule = buildSchedule(l, calc, l.offer.firstEmi);
   api('W3', 'loan.disbursed', klr, {event: 'loan.disbursed', klr, lender_application_id: l.lenderAppId, loan_account_number: l.lan, disbursed_amount: approved, net_credited_to_merchant: net, utr: l.utr, disbursed_at: l.disbursedAt,
     schedule: l.schedule.map(s => ({instalment_no: s.no, due_date: s.due, emi: s.emi, principal: s.principal, interest: s.interest}))}, {ack: true});
@@ -1088,10 +1088,19 @@ function w5(klr) {
   row.overdue = true; const c = l.cycles.find(c => c.inst === row.no); if (c) c.overdue = true;
   alertA('Finance', `LENDER OVERDUE: ${l.lan} instalment ${row.no} (${inr(row.emi - row.remitted)}) — act today`);
 }
+/* Membership fee (2.5% share capital) is refundable after successful repayment: credited to Kredits once the loan is closed and the partner ledger is zero */
+function refundMembership(l) {
+  if (!(l.membership > 0) || l.membershipRefund || l.advance > 0.004) return;
+  const p = partner(l.pid), k = kr(p); k.bal = r2(k.bal + l.membership); krTxn(p, 'MEMBERSHIP_REFUND', l.membership, `Membership fee refund · ${l.lan}`);
+  l.membershipRefund = {amount: l.membership, at: nowTs()};
+  note(p.id, 'Membership fee refunded', `${inr(l.membership)} added to your Kredits after full repayment of ${l.lan}.`, 'kredits');
+  alertA('Finance', `${l.lan}: membership fee ${inr(l.membership)} refunded to partner Kredits`);
+}
 function w6(klr) {
   const l = loanBy(klr); if (!canClose(l)) return 'Instalments still pending';
   api('W6', 'loan.closed', klr, {event: 'loan.closed', event_id: 'evt_' + nx('evt'), loan_account_number: l.lan, closure_type: l.foreclosure?.paid ? 'FORECLOSURE' : 'NORMAL', noc_url: 'signed-url', closed_at: nowTs()}, {ack: true});
   setLoan(l, l.foreclosure?.paid ? 'FORECLOSED' : 'CLOSED'); l.lenderStatus = 'CLOSED'; l.noc = 'NOC-' + l.lan + '.pdf';
+  refundMembership(l);
   note(l.pid, l.advance > 0 ? 'Loan closed by lender' : 'Kit loan fully repaid 🎉', l.advance > 0 ? `NOC issued. ${inr(l.advance)} Kapston advance is still recovered from payouts.` : 'NOC is available in My Kit Loan.', 'loan');
   alertA('Finance', `${l.lan} closed (W6)` + (l.advance > 0 ? `; advance ${inr(l.advance)} open` : ''));
   return null;
@@ -1765,7 +1774,7 @@ PS.offer = p => {
   const diff = downDue(l), dueNow = r2(diff - l.diffPaid), needDiff = dueNow > 0.005, lower = o.sanctioned < l.amount - 0.005;
   return {title: 'Your loan offer', sub: S.lender.name,
     body: `<div class="pc center" style="background:linear-gradient(135deg,#fff,#FFF5F5)"><div class="xs mut sb">SANCTIONED AMOUNT</div><div style="font-size:28px;font-weight:800">${inr(o.sanctioned)}</div><div class="sm">${o.tenure} months · <b>${inr(o.emi)}/month</b></div></div>
-      <div class="pc sm"><div class="sumline"><span class="mut">Interest rate</span><span>${o.noCost ? 'No-cost (0%)' : o.rate + '% p.a.'}</span></div><div class="sumline"><span class="mut">APR</span><span>${o.apr}%</span></div><div class="sumline"><span class="mut">Fees</span><span>${inr(o.fee)}</span></div><div class="sumline"><span class="mut">Total repayable</span><span>${inr(o.total)}</span></div><div class="sumline"><span class="mut">First EMI date</span><span>${fmtD(o.firstEmi)}</span></div><div class="sumline"><span class="mut">Offer valid till</span><span style="color:var(--red)">${fmtD(o.validTill)}</span></div>
+      <div class="pc sm"><div class="sumline"><span class="mut">Interest rate</span><span>${o.noCost ? 'No-cost (0%)' : o.rate + '% p.a.'}</span></div><div class="sumline"><span class="mut">APR</span><span>${o.apr}%</span></div><div class="sumline"><span class="mut">Fees</span><span>${inr(o.fee)}</span></div>${(() => { const m = calcLoan(plan(l.plan), o.sanctioned, l.tenure); return m.partnerPays && m.mem ? `<div class="sumline xs"><span class="mut">incl. membership fee (refundable after repayment)</span><span>${inr(m.mem)}</span></div>` : ""; })()}<div class="sumline"><span class="mut">Total repayable</span><span>${inr(o.total)}</span></div><div class="sumline"><span class="mut">First EMI date</span><span>${fmtD(o.firstEmi)}</span></div><div class="sumline"><span class="mut">Offer valid till</span><span style="color:var(--red)">${fmtD(o.validTill)}</span></div>
         <button class="btn sm mt8" ${ca('showKFS', l.klr)}>📄 Key Fact Statement (KFS)</button></div>
       ${diff > 0 ? `<div class="pc" style="border:1.5px solid ${needDiff ? 'var(--red)' : 'var(--green)'}"><div class="row mb8"><h4 class="sp">Down payment</h4>${needDiff ? bd('Pending', 'red') : bd('Paid ✓', 'green')}</div>
         <div class="sumline"><span class="mut">Kit value (PI)</span><span>${inr(kitValueOf(l))}</span></div><div class="sumline"><span class="mut">Loan sanctioned</span><span>− ${inr(o.sanctioned)}</span></div>
@@ -2014,7 +2023,7 @@ Object.assign(ACT, {
     audit('Plan ' + p.code, 'Saved'); U.modal = null;
   },
   planActive(code) { const p = plan(code); p.active = !p.active; },
-  saveRules() { S.rules.minPay = +val('ru_min'); S.rules.shortfallApprover = val('ru_appr'); S.rules.escalation = +val('ru_esc'); audit('Recovery rules', 'Updated'); toast('Recovery rules saved'); },
+  saveRules() { const pc = +val('ru_pct'); if (!(pc > 0 && pc <= 100)) return 'Max EMI % must be between 1 and 100'; S.rules.maxEmiPct = pc; S.rules.minPay = +val('ru_min') || 0; S.rules.shortfallApprover = val('ru_appr'); S.rules.escalation = +val('ru_esc'); audit('Recovery rules', 'Updated'); toast('Recovery rules saved'); },
   saveApprovers() {
     const l1 = val('ap_l1').split(',').map(s => s.trim()).filter(Boolean), l2 = val('ap_l2').split(',').map(s => s.trim()).filter(Boolean);
     if (!l1.length) return 'Need at least one L1 approver';
@@ -2196,7 +2205,7 @@ function releaseDown(p, why) {
   note(p.id, 'Kredits refunded', `${inr(a.dp.amount)} down payment released back to your Kredits.`, 'home');
   alertA('Finance', `${p.name}: ${inr(a.dp.amount)} DP Kredits released (${why})`);
 }
-const KRT_LABEL = {TOPUP: 'Top-up', DP_HOLD: 'Down payment held', DP_RELEASE: 'Down payment refunded', DP_DEDUCT: 'Down payment deducted (go-live)'};
+const KRT_LABEL = {MEMBERSHIP_REFUND: 'Membership fee refund (loan repaid)', TOPUP: 'Top-up', DP_HOLD: 'Down payment held', DP_RELEASE: 'Down payment refunded', DP_DEDUCT: 'Down payment deducted (go-live)'};
 const krSummary = p => { const k = kr(p); return {bal: k.bal, held: k.held, avail: krAvail(p)}; };
 function goLiveDeduct(p) { // called when the partner becomes live (BGV clear + kit step completed)
   const a = asg(p), k = kr(p); if (!a?.dp || a.dp.status !== 'HELD' || !onboarded(p)) return;
@@ -2457,7 +2466,7 @@ AP.payout = () => {
   const tab = U.actx.tab || 'run';
   const tabs = `<div class="subtabs"><button class="${tab === 'run' ? 'on' : ''}" ${ca('aTab', 'run')}>Payout runs</button><button class="${tab === 'partners' ? 'on' : ''}" ${ca('aTab', 'partners')}>Partner-wise payouts</button></div>`;
   const dates = payoutDates(S.cal.month), m = S.cal.month;
-  const head = ph('Payout Automation', `${monLabel(m)} · EMI partners: Mon/Wed/Fri run (${S.cal.payoutNo} of ${dates.length} released) · Other partners: daily payout · Min payable ${inr(S.rules.minPay)} · On transfer: net → partner bank, Kit EMI → EMI Deduction Account ••${((S.lender.ded || {}).acc || '').slice(-4)}`,
+  const head = ph('Payout Automation', `${monLabel(m)} · EMI partners: Mon/Wed/Fri run (${S.cal.payoutNo} of ${dates.length} released) · Other partners: daily payout · EMI ≤ ${S.rules.maxEmiPct ?? 80}% of each payout · On transfer: net → partner bank, Kit EMI → EMI Deduction Account ••${((S.lender.ded || {}).acc || '').slice(-4)}`,
     tab === 'run' && previewPayout() ? `<div class="row">${B('Run all remaining (default earnings)', '', 'payout', ca('runAll'))}</div>` : '');
   if (tab === 'partners') {
     const f = U.actx;
@@ -2590,8 +2599,10 @@ function pickKapSig(inp) { const f = inp.files && inp.files[0]; if (!f) return; 
 AP.rules = () => {
   const r = S.rules, dis = can('finCfg') ? '' : 'disabled';
   return ph('Recovery rules', 'Finance') + card('Settings', tbl(['Setting', 'Value', 'Meaning'], [
-    `<tr><td class="sb">Per-payout EMI deduction</td><td>Monthly target ÷ payouts left in the month</td><td class="xs mut">Equal share across about 12 payouts, only from earnings above the minimum payable; any gap moves to remaining payouts</td></tr>`,
-    `<tr><td class="sb">Minimum payable per payout</td><td><input id="ru_min" class="inp" type="number" value="${r.minPay}" style="width:120px" ${dis}></td><td class="xs mut">Amount the partner always receives before any EMI is taken (illustrative until Ops decides)</td></tr>`,
+    `<tr><td class="sb">Per-payout EMI deduction</td><td>Monthly target ÷ payouts left in the month</td><td class="xs mut">Equal share across about 12 payouts, limited by the cap below; any gap is recorded as backlog</td></tr>`,
+    `<tr><td class="sb">Max EMI deduction per payout</td><td><input id="ru_pct" class="inp" type="number" value="${r.maxEmiPct ?? 80}" style="width:90px" ${dis}> % of the payout</td><td class="xs mut">Finance rule: EMI never exceeds 80% of a payout, so the partner always receives at least 20%. Example: payout ₹1,000, EMI due ₹1,200 → deduct ₹800, partner gets ₹200, ₹400 goes to backlog</td></tr>`,
+    `<tr><td class="sb">Additional minimum payable (optional)</td><td><input id="ru_min" class="inp" type="number" value="${r.minPay || 0}" style="width:120px" ${dis}></td><td class="xs mut">Extra fixed floor in ₹ on top of the 20% rule; 0 = not used</td></tr>`,
+    `<tr><td class="sb">Membership fee</td><td>2.5% of loan principal</td><td class="xs mut">Refunded to the partner (Kredits) after the loan is fully repaid and the ledger is zero</td></tr>`,
     `<tr><td class="sb">Bank settlement</td><td>Each payout + month end</td><td class="xs mut">Each payout's recovery is posted to the EMI app; at month end Kapston pays the shortfall</td></tr>`,
     `<tr><td class="sb">MG set-off</td><td>Off; per partner with approval</td><td class="xs mut">Ops confirms MG eligibility, Finance approves the amount</td></tr>`,
     `<tr><td class="sb">Shortfall approval</td><td><select id="ru_appr" class="inp" style="width:160px" ${dis}>${['Finance L1', 'Finance L2'].map(x => `<option ${r.shortfallApprover === x ? 'selected' : ''}>${x}</option>`).join('')}</select></td><td class="xs mut">Who approves Kapston paying the month-end shortfall</td></tr>`,
