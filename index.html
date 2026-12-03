@@ -1309,16 +1309,27 @@ PS.kit = p => {
       <div class="sm mut">${why ? '' : `From about ${inr(calcLoan(eligiblePlans(full)[0] || S.plans[0], full, 6).emi)}/month. Deducted from your payouts.`}</div>${why ? `<div class="xs mt4" style="color:var(--red)">ⓘ ${esc(why)}</div>` : ''}</div></div></button>`;
   return {title: 'Your kit', sub: 'Step 5 of onboarding', body};
 };
+function piCard(pi, kit, a, p) {
+  const t = a.mode === 'EMI' ? asgTerms(pi, a) : null, ed = (a.partnerEdits || []).slice(-1)[0];
+  const ln = (l, r, cls = '') => `<div class="sumline ${cls}"><span class="mut">${l}</span><span>${r}</span></div>`;
+  return `<div class="pc" style="padding:0;overflow:hidden;border:1px solid var(--line)">
+    <div style="background:var(--red);color:#fff;padding:12px 14px"><div class="row"><div class="sp"><div class="xs" style="opacity:.85;letter-spacing:.08em;font-weight:700">PROFORMA INVOICE</div><div class="mono" style="font-size:12.5px;margin-top:2px">${pi.no}</div></div><span class="bd" style="background:rgba(255,255,255,.2);color:#fff">${pi.status}</span></div>
+      <div class="xs mt4" style="opacity:.9">Issued ${fmtD(pi.issued)} · valid till <b>${fmtD(pi.validTill)}</b></div></div>
+    <div style="padding:12px 14px;border-bottom:1px dashed var(--line)"><div class="row" style="align-items:flex-start;gap:10px"><div class="sp"><div class="xs mut sb">FROM</div><div class="sm sb">${esc(pi.seller.name)}</div><div class="xs mut mono">GSTIN ${pi.seller.gstin}</div></div><div class="sp" style="text-align:right"><div class="xs mut sb">TO</div><div class="sm sb">${esc(p.name)}</div><div class="xs mut mono">${p.id}</div></div></div></div>
+    <div style="padding:10px 14px;border-bottom:1px dashed var(--line)"><div class="xs mut sb mb8">${esc(kit.name).toUpperCase()} · ${pi.lines.length} ITEMS</div>
+      ${pi.lines.map(x => `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line2);align-items:flex-start"><span style="font-size:18px">${sku(x.sku).ic}</span><div class="sp"><div class="sm sb">${esc(x.name)}</div><div class="xs mut">HSN ${x.hsn} · ${x.qty} × ${inr(x.price)} · GST ${x.gst}%</div></div><div class="sm sb">${inr(x.total)}</div></div>`).join('')}</div>
+    <div style="padding:10px 14px;border-bottom:1px dashed var(--line)">${ln('Taxable value', inr(pi.taxable))}${ln('CGST', inr(pi.cgst))}${ln('SGST', inr(pi.sgst))}<div class="sumline tot"><span>Total</span><span>${inr(pi.total)}</span></div></div>
+    <div style="padding:10px 14px;background:var(--bg)">${t ? `<div class="sm"><b>Kit with EMI</b> · down payment ${inr(t.down)} · loan ${inr(t.amt)} · ${a.tenure} months</div>` : `<div class="sm"><b>Kit with full payment</b> · ${inr(pi.total)}</div>`}
+      ${ed ? `<div class="xs mut mt4">Updated by the Kapston team · ${inr(ed.from)} → ${inr(ed.to)}</div>` : ''}
+      <div class="row mt8"><button class="btn sm pri" style="flex:1" ${ca('printPI', pi.no)}>⬇ Download PDF</button><button class="btn sm" ${ca('showPI', pi.no)}>View full</button></div></div></div>`;
+}
 function kitAssigned(p, a) {
   const pi = currentPI(p), kit = kitById(a.kitId), l = a.klr && loanBy(a.klr);
   if (!pi) return {title: 'Your kit', body: `<div class="note red">Your proforma invoice expired. The Kapston team will reassign the kit at current prices.</div>`};
   const t = a.mode === 'EMI' ? asgTerms(pi, a) : null;
   const ck = (ok, lab) => `<div class="step"><div class="n ${ok ? 'ok' : ''}">${ok ? '✓' : '•'}</div><div class="sp sm">${lab}</div></div>`;
   let body = `<div class="note blue xs mb12">Assigned by the Kapston team (${a.batch}). Kit, payment option and EMI terms are set by the team; contact them to change anything.</div>
-    <div class="pc"><div class="row"><div class="sp"><div class="xs mut sb">ASSIGNED KIT</div><div class="b">${esc(kit.name)}</div><div class="xs mut">${pi.no} · valid till ${fmtD(pi.validTill)}</div></div><button class="btn sm" ${ca('showPI', pi.no)}>📄 PI</button></div>
-      <div class="mt8">${pi.lines.map(x => `<div class="sumline sm"><span>${sku(x.sku).ic} ${esc(x.name)} × ${x.qty}</span><span>${inr(x.total)}</span></div>`).join('')}</div>
-      <div class="sumline tot"><span>Kit value (incl. GST)</span><span>${inr(pi.total)}</span></div>
-      ${(a.partnerEdits || []).length ? `<div class="xs mut mt8">Kit updated by the Kapston team · ${inr(a.partnerEdits.slice(-1)[0].from)} → ${inr(a.partnerEdits.slice(-1)[0].to)}</div>` : ''}</div>
+    ${piCard(pi, kit, a, p)}
     <div class="pc"><div class="row mb8"><h4 class="sp">Payment option</h4>${a.mode === 'EMI' ? bd('Kit with EMI', 'blue') : bd('Kit with full payment', 'purple')}</div>`;
   if (a.mode === 'EMI') {
     body += `<div class="sumline"><span class="mut">Down payment</span><span>${inr(t.down)} ${a.downPaid ? bd('Paid', 'green') : bd('Pending', 'amber')}</span></div><div class="sumline"><span class="mut">Loan amount</span><span>${inr(t.amt)}</span></div><div class="sumline"><span class="mut">Tenure</span><span>${a.tenure} months</span></div>${t.c ? `<div class="sumline"><span class="mut">Indicative EMI</span><span>${inr(t.c.emi)}/month · ≈ ${inr(t.c.perPayout)} per payout</span></div>` : ''}
