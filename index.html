@@ -1290,8 +1290,7 @@ PS.kit = p => {
   if (!a && ['NOT_STARTED', 'OWN_KIT_REJECTED', 'PI_EXPIRED', 'PI_GENERATED'].includes(p.kit.status)) {
     let body = p.kit.status === 'OWN_KIT_REJECTED' ? `<div class="note red mb12"><b>Own Kit request rejected</b><br>${esc(p.kit.rejectReason)}</div>` : '';
     body += `<div class="pc center"><div style="font-size:34px">🧰</div><h4 class="mt8">Your kit will be assigned by the Kapston team</h4><div class="sm mut mt4">The team assigns the kit, the payment option (full or EMI) and the EMI terms. You will get a notification when it is ready.</div></div>
-      <div class="sm mut mb8">Already have a kit?</div>
-      <button class="choice" ${ca('startOwnKit')}><div class="row" style="align-items:flex-start;gap:12px"><div class="ic">🧰</div><div class="sp"><div class="b">I already have a kit</div><div class="sm mut">Tick the items you own and upload up to 5 photos. The team will verify and waive the kit step.</div></div></div></button>`;
+`;
     return {title: 'Your kit', sub: 'Step 5 of onboarding', body};
   }
   const kit = defaultKit(p.cat), pi = currentPI(p);
@@ -1304,7 +1303,6 @@ PS.kit = p => {
   if (lastL && ['LENDER_REJECTED','KAPSTON_REJECTED'].includes(lastL.status) && pi) body += `<div class="note red mb12"><b>We could not approve EMI.</b> You can pay in full or contact support.</div>`;
   if (pi) body += `<div class="pc" style="border:1.5px solid var(--red-b)"><div class="row"><div class="sp"><div class="xs mut sb">Continue where you left off</div><div class="b">${pi.no}</div><div class="xs mut">${inr(pi.total)} · valid till ${fmtD(pi.validTill)}</div></div><button class="btn pri sm" ${ca('go', 'review')}>Continue</button></div></div>`;
   body += `<div class="sm mut mb12">Every partner needs a kit before taking jobs. Choose one option.</div>
-    <button class="choice" ${ca('startOwnKit')}><div class="row" style="align-items:flex-start;gap:12px"><div class="ic">🧰</div><div class="sp"><div class="b">I already have a kit</div><div class="sm mut">Tick the items you own and upload up to 5 photos. Ops will verify.</div></div></div></button>
     <button class="choice" ${ca('startBuy', 'full')}><div class="row" style="align-items:flex-start;gap:12px"><div class="ic">🛒</div><div class="sp"><div class="b">Buy kit – Pay full</div><div class="sm mut">${kit.name} from ${inr(sum(kitLines(kit, kit.items.filter(i => i.m).map(i => i.sku)), l => l.total))}. UPI, card or net banking.</div></div></div></button>
     <button class="choice ${why ? 'dis' : ''}" ${why ? '' : ca('startBuy', 'emi')}><div class="row" style="align-items:flex-start;gap:12px"><div class="ic">📆</div><div class="sp"><div class="b">Buy kit – Pay in EMIs</div>
       <div class="sm mut">${why ? '' : `From about ${inr(calcLoan(eligiblePlans(full)[0] || S.plans[0], full, 6).emi)}/month. Deducted from your payouts.`}</div>${why ? `<div class="xs mt4" style="color:var(--red)">ⓘ ${esc(why)}</div>` : ''}</div></div></button>`;
