@@ -783,7 +783,7 @@ function later(fn, ms) { setTimeout(() => { fn(); save(); render(); }, ms); }
    ========================================================= */
 const KIT_LABEL = {NA:'Not required (Helper)', NOT_STARTED:'Not started', OWN_KIT_REQUESTED:'Own Kit under review', OWN_KIT_REJECTED:'Own Kit rejected', WAIVED:'Waived',
   ASSIGNED_OFFLINE:'Assigned offline', PI_GENERATED:'PI generated', PAYMENT_PENDING:'Payment pending', LOAN_IN_PROGRESS:'EMI in progress', PI_EXPIRED:'PI expired',
-  PAID:'Paid', KIT_ORDERED:'Kit ordered', KIT_DISPATCHED:'Kit dispatched', KIT_DELIVERED:'Kit handed over (Completed)', KIT_ASSIGNED:'Kit assigned', APPLICATION_IN_PROGRESS:'EMI application in progress'};
+  PAID:'Paid', KIT_ORDERED:'Kit ordered', KIT_DISPATCHED:'Ready for pickup at office', KIT_DELIVERED:'Kit collected at office (Completed)', KIT_ASSIGNED:'Kit assigned', APPLICATION_IN_PROGRESS:'EMI application in progress'};
 const KIT_TONE = {WAIVED:'green', KIT_DELIVERED:'green', ASSIGNED_OFFLINE:'green', OWN_KIT_REJECTED:'red', PI_EXPIRED:'red', LOAN_IN_PROGRESS:'blue', APPLICATION_IN_PROGRESS:'blue', KIT_ASSIGNED:'amber', OWN_KIT_REQUESTED:'amber', PAYMENT_PENDING:'amber', KIT_ORDERED:'purple', KIT_DISPATCHED:'purple', PAID:'purple'};
 const LOAN_ADMIN = {SUBMITTED:'Submitted', LENDER_REVIEW:'Lender review', INFO_REQUIRED:'Info required', OFFER_READY:'Lender approved', LENDER_REJECTED:'Lender rejected',
   OFFER_ACCEPTED:'Offer accepted', KAPSTON_APPROVAL_PENDING:'Pending L', KAPSTON_REJECTED:'Kapston rejected', CANCELLED:'Cancelled', DISBURSAL_REQUESTED:'Disbursal requested',
@@ -854,12 +854,14 @@ function createOrder(p, pi, src) {
   alertA('Ops', `Kit order ${o.id} created for ${p.name} (${src})`);
   return o;
 }
+/* Kit is not couriered: after full payment or loan disbursal it is prepared at the Kapston office and the partner collects it there */
+const officeFor = p => ({addr: seller(p.state).addr, hours: 'Mon–Sat, 10:00 am – 6:00 pm', name: 'Kapston office, ' + p.city});
 function dispatchOrder(id) {
   const o = orderById(id); o.status = 'KIT_DISPATCHED'; o.dispatchedAt = nowTs();
   const p = partner(o.pid); p.kit.status = 'KIT_DISPATCHED';
   const l = p.kit.klr && loanBy(p.kit.klr); if (l) l.timeline.push(['KIT_DISPATCHED', nowTs()]);
-  note(p.id, 'Kit dispatched', `Order ${o.id} is on the way. Delivery OTP from the agent: ${o.otp}`, 'kit');
-  audit(o.id, 'Dispatched (Partner Store / Unicommerce)');
+  const of = officeFor(p); note(p.id, 'Your kit is ready for pickup', `Visit ${of.name} (${of.addr}), ${of.hours}. Show pickup code ${o.otp} at the counter.`, 'kit');
+  audit(o.id, 'Ready for pickup at office'); alertA('Ops', `${p.name}: kit ${o.id} ready for pickup at office`);
 }
 function deliverOrder(id, by) {
   const o = orderById(id); o.status = 'KIT_DELIVERED'; o.deliveredAt = nowTs(); o.deliveredBy = by;
@@ -1757,7 +1759,7 @@ PS.consent = p => {
       <div class="note blue xs">We store the time, IP address and app version of each consent. You stay in the Kapston app; no lender app install needed.</div>`,
     foot: `<button class="btn pri lg block ${c.length === 3 && U.piChecked ? '' : 'dis'}" ${ca('submitEmi')}>Submit EMI application · ${inr(U.loanAmt)}</button>`};
 };
-const P8 = [['Submitted', ['SUBMITTED']], ['Lender review', ['LENDER_REVIEW', 'INFO_REQUIRED']], ['Offer ready', ['OFFER_READY']], ['Kapston approval', ['OFFER_ACCEPTED', 'KAPSTON_APPROVAL_PENDING', 'DISBURSAL_REQUESTED']], ['Disbursed', ['DISBURSED', 'ACTIVE']], ['Kit dispatched', ['KIT_DISPATCHED']], ['Kit received', ['KIT_RECEIVED']]];
+const P8 = [['Submitted', ['SUBMITTED']], ['Lender review', ['LENDER_REVIEW', 'INFO_REQUIRED']], ['Offer ready', ['OFFER_READY']], ['Kapston approval', ['OFFER_ACCEPTED', 'KAPSTON_APPROVAL_PENDING', 'DISBURSAL_REQUESTED']], ['Disbursed', ['DISBURSED', 'ACTIVE']], ['Ready for pickup', ['KIT_DISPATCHED']], ['Collected at office', ['KIT_RECEIVED']]];
 PS.status = p => {
   const l = (p.kit.klr && loanBy(p.kit.klr)) || partnerLoan(p.id);
   if (!l) return {title: 'Application', body: '<div class="empty">No application</div>'};
@@ -1796,13 +1798,16 @@ PS.offer = p => {
 };
 PS.delivery = p => {
   const o = orderById(p.kit.orderId);
-  if (!o) return {title: 'Kit delivery', body: '<div class="empty">No order</div>'};
-  const st = ['KIT_ORDERED', 'KIT_DISPATCHED', 'KIT_DELIVERED'], i = st.indexOf(o.status);
+  if (!o) return {title: 'Kit pickup', body: '<div class="empty">No order</div>'};
+  const st = ['KIT_ORDERED', 'KIT_DISPATCHED', 'KIT_DELIVERED'], i = st.indexOf(o.status), of = officeFor(p);
   const pi = piByNo(o.piNo);
-  return {title: 'Kit delivery', sub: 'Order ' + o.id,
-    body: `<div class="pc"><div class="tl">${['Kit ordered', 'Dispatched', 'Delivered'].map((t, k) => `<div class="it ${k < i ? 'done' : k === i ? 'cur' : 'pend'}"><div class="t">${t}</div></div>`).join('')}</div></div>
-      ${o.status === 'KIT_DISPATCHED' ? `<div class="pc"><h4>Received your kit?</h4><div class="sm mut mb8">Enter the 4-digit OTP from the delivery agent.</div><div class="row"><input id="dOtp" class="inp" maxlength="4" placeholder="••••" style="font-size:18px;letter-spacing:8px;text-align:center"><button class="btn pri" ${ca('confirmDelivery')}>Confirm</button></div><div class="xs mut mt8">Demo OTP: <b>${o.otp}</b> (also in notifications)</div></div>`
-        : `<div class="note blue">Your kit is being packed at the Partner Store. ${o.src === 'EMI' ? 'Financed by ' + S.lender.name + '.' : 'Paid in full.'}<div class="mt8"><button class="btn sm" ${ca('simDispatch')}>Demo: simulate dispatch</button></div></div>`}
+  return {title: 'Kit pickup', sub: 'Order ' + o.id,
+    body: `<div class="pc"><div class="tl">${['Kit being prepared at office', 'Ready for pickup', 'Collected at office'].map((t, k) => `<div class="it ${k < i ? 'done' : k === i ? 'cur' : 'pend'}"><div class="t">${t}</div></div>`).join('')}</div></div>
+      ${o.status === 'KIT_DISPATCHED' ? `<div class="pc" style="border:1.5px solid var(--red)"><h4>Your kit is ready 🎉</h4><div class="sm mut mt4">Visit the office and show this pickup code at the counter. The Kapston team checks the items with you and hands over the kit.</div>
+          <div class="center mt12"><div class="xs mut sb">PICKUP CODE</div><div style="font-size:34px;font-weight:800;letter-spacing:10px">${o.otp}</div></div></div>`
+        : o.status === 'KIT_DELIVERED' ? `<div class="note green">Collected on ${fmtTs(o.deliveredAt)}. Kit step completed.</div>`
+        : `<div class="note blue">${o.src === 'EMI' ? 'Your loan is disbursed. ' : 'Payment received. '}Your kit is being prepared at the office. We will notify you when it is ready for pickup.<div class="mt8"><button class="btn sm" ${ca('simDispatch')}>Demo: mark ready for pickup</button></div></div>`}
+      <div class="pc sm"><h4 class="mb8">📍 Pickup location</h4><div class="b">${esc(of.name)}</div><div class="mut">${esc(of.addr)}</div><div class="mut mt4">🕘 ${of.hours}</div><div class="xs mut mt8">Carry your Aadhaar or PAN. Only you can collect the kit.</div></div>
       <div class="pc sm"><div class="sumline"><span class="mut">PI</span><a href="#" onclick="event.preventDefault();act('showPI','${o.piNo}')">${o.piNo}</a></div>${pi?.invoiceNo ? `<div class="sumline"><span class="mut">Tax invoice</span><span class="mono">${pi.invoiceNo}</span></div>` : ''}<div class="sumline"><span class="mut">Items</span><span>${pi.lines.length}</span></div><div class="sumline"><span class="mut">Value</span><span>${inr(pi.total)}</span></div></div>`};
 };
 PS.kitdone = p => ({title: 'Your kit', sub: kitStage(p)[0],
@@ -2309,6 +2314,7 @@ Object.assign(ACT, {
   },
   kbOpenPhone(pid) { U.view = 'split'; U.pid = pid; U.ps = 'home'; U.pstack = []; U.sheet = null; },
   bizUpload(klr, doc) { uploadInfoDoc(klr, doc); toast('Document re-uploaded to lender (A2)'); },
+  pickupDone() { const o = orderById(U.modal.id); if (val('puCode') !== o.otp) return 'Pickup code does not match'; if (!val('puItems')) return 'Confirm the items were checked with the partner'; o.photo = samplePhoto('#E8F5E9', '📦'); o.pickupBy = actor(); deliverOrder(o.id, 'Collected at office · code verified · photo · ' + actor()); U.modal = null; toast('Kit handed over at office'); },
   handOver(id) { const o = orderById(id); o.photo = samplePhoto('#E8F5E9', '📦'); deliverOrder(id, 'Business handover (photo) · ' + actor()); toast('Kit handed over · photo saved'); },
 });
 const asgRowStatus = (p, a) => {
@@ -2381,7 +2387,7 @@ AP.kitreq = () => {
   const ok = S.ownKit.slice().reverse(), od = S.orders.slice().reverse();
   const rows = ok.map(r => { const p = partner(r.pid); const kit = defaultKit(p.cat); return `<tr><td class="mono">${p.id}</td><td>${p.name}</td><td>${p.cat}</td><td>${p.type}</td><td>${bd('Own Kit', 'amber')}</td><td class="num">${inr(sum(kitLines(kit, r.owned), l => l.total))}</td><td>${bd(r.status, r.status === 'Approved' ? 'green' : r.status === 'Rejected' ? 'red' : 'amber')}</td><td>${fmtD(r.at)}</td><td>${Math.max(0, Math.round((D(S.today) - D(r.at)) / 864e5))} d</td><td class="right"><button class="btn sm" ${ca('viewOwnKit', r.id)}>View</button></td></tr>`; })
     .concat(od.map(o => { const p = partner(o.pid), pi = piByNo(o.piNo); return `<tr><td class="mono">${p.id}</td><td>${p.name}</td><td>${p.cat}</td><td>${p.type}</td><td>${bd(o.src, o.src === 'EMI' ? 'blue' : 'purple')} <span class="xs mono">${o.id}</span></td><td class="num">${inr(pi.total)}</td><td>${kitBadge(o.status)}</td><td>${fmtD(o.at)}</td><td>${Math.max(0, Math.round((D(S.today) - D(o.at)) / 864e5))} d</td>
-      <td class="right" style="white-space:nowrap"><button class="btn sm ghost" ${ca('showPI', o.piNo)}>PI</button>${pi.invoiceNo ? `<button class="btn sm ghost" ${ca('showPI', o.piNo)}>Invoice</button>` : ''}${o.status === 'KIT_ORDERED' ? B('Dispatch', 'sm', 'dispatch', ca('dispatch', o.id)) : ''}${o.status === 'KIT_DISPATCHED' ? B('Hand over (photo)', 'sm', 'dispatch', ca('markDelivered', o.id)) : ''}</td></tr>`; }));
+      <td class="right" style="white-space:nowrap"><button class="btn sm ghost" ${ca('showPI', o.piNo)}>PI</button>${pi.invoiceNo ? `<button class="btn sm ghost" ${ca('showPI', o.piNo)}>Invoice</button>` : ''}${o.status === 'KIT_ORDERED' ? B('Mark ready for pickup', 'sm', 'dispatch', ca('dispatch', o.id)) : ''}${o.status === 'KIT_DISPATCHED' ? B('Hand over at office', 'sm pri', 'dispatch', ca('modal', {type: 'pickup', id: o.id})) : ''}</td></tr>`; }));
   return ph('Kit Requests', 'Own Kit requests and kit orders (Partner Store flow)') + `<div class="card">${tbl(['Partner code', 'Name', 'Category', 'Type', 'Request', '#Kit value', 'Status', 'Created', 'Ageing', ''], rows)}</div>`;
 };
 function slaLeft(l) {
@@ -2723,6 +2729,11 @@ function renderModal() {
     if (r.status === 'Under review') foot = `${B('Reject', 'out', 'ownKit', ca('okReject', r.id))}${B('Approve → Kit step Waived', 'green', 'ownKit', ca('okApprove', r.id))}`; }
   if (m.type === 'reject') { title = 'Reject application ' + m.klr; body = `<div class="fld"><label>Reason (mandatory, sent to lender as cancel · A5)</label><textarea id="rjReason" class="inp"></textarea></div>`; foot = `<button class="btn" ${ca('closeModal')}>Cancel</button><button class="btn pri" ${ca('rejectApp', m.klr)}>Reject</button>`; }
   if (m.type === 'esPack') { const p = partner(m.pid); wide = true; title = 'Loan document pack · ' + p.name; body = packHtml(p); foot = `<button class="btn pri" ${ca('esPack', p.id)}>⬇ Download signed PDF</button>`; }
+  if (m.type === 'pickup') { const o = orderById(m.id), p = partner(o.pid), pi = piByNo(o.piNo); title = 'Hand over kit at office · ' + p.name;
+    body = `<div class="xs mut mb12">Ask the partner for the pickup code shown in their app and check their Aadhaar or PAN.</div><div class="grid2"><div class="fld"><label>Pickup code from partner</label><input id="puCode" class="inp" maxlength="4" placeholder="••••"></div><div class="fld"><label>Handover photo</label><div class="row"><span style="font-size:28px">📷</span><span class="xs mut">Captured on save (demo)</span></div></div></div>
+      <div class="mt12">${tbl(['Item', 'Qty'], pi.lines.map(l => `<tr><td>${esc(l.name)}</td><td>${l.qty}</td></tr>`), '', true)}</div>
+      <label class="chk mt12"><input id="puItems" type="checkbox"><span class="sm">All items checked with the partner and handed over</span></label><div class="xs mut mt8">Demo pickup code: <b>${o.otp}</b></div>`;
+    foot = `<button class="btn pri" ${ca('pickupDone')}>Confirm handover</button>`; }
   if (m.type === 'kbDown') { const p = partner(m.pid), a = p.kit.assign, av = krAvail(p), short = r2(Math.max(0, a.down - av)); title = 'Down payment from Kredits · ' + p.name;
     body = `<div class="statbox mb12"><div class="sumline"><span class="mut">Kredits balance</span><span>${inr(kr(p).bal)}</span></div><div class="sumline"><span class="mut">Already held</span><span>${inr(kr(p).held)}</span></div><div class="sumline"><span class="mut">Available</span><span class="b">${inr(av)}</span></div><div class="sumline tot"><span>Down payment to hold</span><span>${inr(a.down)}</span></div></div>
       ${short > 0 ? `<div class="note mb12 xs">Short by ${inr(short)}. Collect a Kredits top-up first.</div>` : ''}<div class="grid3"><div class="fld"><label>Top-up amount</label><input id="kbdTop" type="number" class="inp" value="${short || ''}" placeholder="0"></div><div class="fld"><label>Method</label><select id="kbdMethod" class="inp"><option>UPI (Kapston QR)</option><option>Card (POS)</option><option>Cash</option></select></div><div class="fld"><label>Top-up reference</label><input id="kbdRef" class="inp" placeholder="UTR / slip no."></div></div>
