@@ -294,7 +294,7 @@ pre.json{background:#14141A;color:#E6E6EA;border-radius:10px;padding:12px;font-f
    Kapston · Partner Kit Assignment & EMI — clickable prototype
    No backend: all state lives in this page (+ localStorage).
    ========================================================= */
-const LS = 'kapston_kit_emi_proto_v6';
+const LS = 'kapston_kit_emi_proto_v7';
 let S, U;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -369,7 +369,7 @@ function seed() {
     rules: {minPay: 500, shortfallApprover: 'Finance L1', escalation: 2, mgDefault: 'Off; per partner with approval'},
     approver: {levels: 2, l1: ['Arjun Mehta'], l2: ['Neha Iyer'], sla: 24, reminder: true},
     partners: [
-      P('PRT2605CHNR2M','Ravi Kumar','Individual','Cleaning','Hyderabad','Telangana',{bgv:'Clear',mg:true}),
+      P('PRT2605CHNR2M','Ravi Kumar','Individual','Cleaning','Hyderabad','Telangana',{bgv:'Clear',mg:true,kredits:1200}),
       P('PRT2606BLRA7K','Priya Sharma','Lead','Beauty','Bengaluru','Karnataka',{bgv:'In progress'}),
       P('PRT2604HYDK9P','Suresh Reddy','Individual','Cleaning','Hyderabad','Telangana',{bgv:'Clear',mg:true}),
       P('PRT2605HYDO4R','Kiran Rao','Individual','Cleaning','Hyderabad','Telangana',{bgv:'Clear'}),
@@ -401,6 +401,7 @@ function P(id, name, type, cat, city, state, o = {}) {
     pan: 'ABC' + 'DEFGH'[h % 5] + 'E' + pad(h % 10000, 4) + 'F', aadhaar4: pad(h % 10000, 4), dob: '199' + (h % 9) + '-0' + (1 + h % 9) + '-1' + (h % 9), gender: h % 2 ? 'M' : 'F',
     joined: '2026-11-' + pad(10 + h % 10, 2), kyc: true, bankOk: o.bankOk !== false,
     bank: {holder: name, acc: '9180100' + pad(h % 100000000, 8), ifsc: 'UTIB000' + pad(h % 10000, 4)},
+    kredits: {bal: o.kredits ?? (1500 + h % 2500), held: 0, txns: []},
     bgv: o.bgv || 'Clear', mg: !!o.mg, atRisk: false, active: true, reapplyAfter: null,
     kit: {status: type === 'Helper' ? 'NA' : 'NOT_STARTED', path: null, piNo: null, klr: null, orderId: null, rejectReason: null, history: []}};
 }
@@ -524,7 +525,7 @@ const loanCap = total => Math.floor(total * MAX_LOAN_PCT / 100);
 const planMaxFor = total => Math.min(loanCap(total), Math.max(...S.plans.filter(p => p.active).map(p => p.max)));
 const planMinAll = () => Math.min(...S.plans.filter(p => p.active).map(p => p.min));
 const kitValueOf = l => l.kitValue ?? l.amount;
-const downCell = l => { const d = downDue(l); if (d <= 0) return '—'; if (l.downRefund) return bd('Refunded', 'amber'); if (l.diffPaid >= d - 0.005) return bd('Paid', 'green'); return bd(l.offer ? 'Pending' : 'After approval', l.offer ? 'red' : ''); };
+const downCell = l => { const d = downDue(l); if (d <= 0) return '—'; if (l.batch) { const dp = partner(l.pid).kit.assign?.dp; return bd(dp ? {HELD: 'Held · Kredits', DEDUCTED: 'Deducted on go-live', RELEASED: 'Kredits refunded'}[dp.status] : 'Kredits', dp?.status === 'RELEASED' ? 'amber' : 'green'); } if (l.downRefund) return bd('Refunded', 'amber'); if (l.diffPaid >= d - 0.005) return bd('Paid', 'green'); return bd(l.offer ? 'Pending' : 'After approval', l.offer ? 'red' : ''); };
 const downDue = l => r2(kitValueOf(l) - (l.offer ? l.offer.sanctioned : l.amount)); // down payment = PI − loan actually sanctioned
 
 /* ---------------- PI ---------------- */
@@ -758,7 +759,8 @@ const LOAN_STAGE = {SUBMITTED:['Submitted to lender','blue'], LENDER_REVIEW:['Le
 function kitStage(p) {
   const st = p.kit.status, a = p.kit.assign, l = p.kit.klr && loanBy(p.kit.klr);
   if (st === 'APPLICATION_IN_PROGRESS' && a) { const n = [a.form, a.stmt, a.downPaid].filter(Boolean).length; return [`EMI application · ${n}/3 done`, n ? 'blue' : 'amber']; }
-  if (st === 'KIT_ASSIGNED' && l && ['LENDER_REJECTED','KAPSTON_REJECTED','CANCELLED'].includes(l.status)) return [LOAN_STAGE[l.status][0] + ' · kit assigned', 'red'];
+  if (st === 'KIT_ASSIGNED' && a?.status === 'LOAN_FAILED') return [(LOAN_STAGE[l?.status]?.[0] || 'EMI not approved') + ' · offer cash purchase', 'red'];
+  if (st === 'PAYMENT_PENDING' && a?.status === 'CASH_OFFERED') return ['Cash purchase offered', 'amber'];
   if (st === 'LOAN_IN_PROGRESS' && l) { if (l.status === 'KAPSTON_APPROVAL_PENDING') return [`Pending L${l.level} approval`, 'purple']; const m = LOAN_STAGE[l.status]; if (m) return m; }
   if (st === 'PAID' && l) return ['Loan disbursed · ordering kit', 'green'];
   return [KIT_LABEL[st] || st, KIT_TONE[st]];
@@ -817,6 +819,7 @@ function deliverOrder(id, by) {
   const o = orderById(id); o.status = 'KIT_DELIVERED'; o.deliveredAt = nowTs(); o.deliveredBy = by;
   const p = partner(o.pid); p.kit.status = 'KIT_DELIVERED';
   const l = p.kit.klr && loanBy(p.kit.klr); if (l) l.timeline.push(['KIT_RECEIVED', nowTs()]);
+  goLiveDeduct(p);
   note(p.id, 'Kit received · Kit step completed', onboarded(p) ? 'Onboarding complete. You can start taking jobs.' : 'Kit step done. Onboarding completes when background verification is clear.', 'home');
   audit(o.id, 'Delivered · ' + by);
 }
@@ -879,7 +882,7 @@ function a1Payload(l) {
     kyc: {pan_number: p.pan, pan_verified_by: 'SPRINGVERIFY', aadhaar_last4: p.aadhaar4, aadhaar_verified_by: 'DIGILOCKER', kyc_verified_at: p.joined + 'T10:15:00+05:30',
       documents: l.docs.map(t => ({type: t, file_url: 'signed-url (24h)', sha256: hash(t + l.klr).toString(16) + '…'}))},
     bank: {account_holder: p.bank.holder, account_number: p.bank.acc, ifsc: p.bank.ifsc, penny_drop_verified: p.bankOk},
-    loan_request: {amount: l.amount, plan_code: l.plan, tenure_months: l.tenure, purpose: 'PARTNER_KIT_PURCHASE', kit_value: kitValueOf(l), max_ltv_pct: MAX_LOAN_PCT, down_payment: {amount: l.down, collected_by: 'KAPSTON', stage: l.batch ? 'BEFORE_SUBMISSION' : 'AFTER_LENDER_APPROVAL', payment_id: l.downPayId || null}, batch_id: l.batch || null, custom_terms: !!l.custom},
+    loan_request: {amount: l.amount, plan_code: l.plan, tenure_months: l.tenure, purpose: 'PARTNER_KIT_PURCHASE', kit_value: kitValueOf(l), max_ltv_pct: MAX_LOAN_PCT, down_payment: l.batch ? {amount: l.down, source: 'PARTNER_KREDITS', status: 'HELD', deducted_on: 'PARTNER_GO_LIVE', hold_ref: l.downPayId} : {amount: l.down, collected_by: 'KAPSTON', stage: 'AFTER_LENDER_APPROVAL', payment_id: l.downPayId || null}, batch_id: l.batch || null, custom_terms: !!l.custom},
     proforma_invoice: {pi_number: pi.no, pdf_url: 'signed-url (24h)', sha256: hash(pi.no).toString(16) + '…', data: piJson(pi)},
     consents: l.consents, merchant: {merchant_id: 'KAPSTON', settlement_account_ref: S.lender.settle.ref}};
 }
@@ -946,7 +949,8 @@ function declineOffer(klr) {
 }
 function kitBackToAssigned(p) { // PRD 8.1: reject / cancel -> KIT_ASSIGNED; down payment refunded, Business re-runs or switches to full
   if (!p.kit.assign) { p.kit.status = 'PI_GENERATED'; return; }
-  const a = p.kit.assign; p.kit.status = 'KIT_ASSIGNED'; a.status = 'DRAFT'; a.downPaid = false; a.downPayId = null; a.klr = null;
+  const a = p.kit.assign; p.kit.status = 'KIT_ASSIGNED'; a.status = 'LOAN_FAILED'; a.failedAt = nowTs();
+  alertA('Ops', `${p.name}: EMI not approved. Offer cash purchase (DP Kredits count toward it) or refund the Kredits if the partner declines.`);
 }
 function cancelLoan(l, reason, status) {
   api('A5', `POST /loan-applications/${l.lenderAppId}/cancel`, l.klr, {klr: l.klr, reason}, {status: 'CANCELLED'});
@@ -956,6 +960,7 @@ function cancelLoan(l, reason, status) {
   refundDown(l, status);
 }
 function refundDown(l, status) {
+  if (l.batch) return; // batch DP is a Kredits hold: released only if the partner declines cash purchase
   if (l.diffPaid > 0 && !l.downRefund) { // loan did not go through: refund the down payment
     const rf = {id: 'rfnd_' + pad(nx('pay'), 8), pid: l.pid, method: 'Original method', amount: -l.diffPaid, purpose: 'DOWN_PAYMENT_REFUND', at: nowTs(), status: 'refund_initiated', ref: l.downPayId};
     S.payments.push(rf); l.downRefund = rf.id;
@@ -1155,6 +1160,7 @@ Object.assign(ACT, {
   payNow() {
     const s = U.sheet;
     if (s.purpose === 'FULL') { payFull(U.pid, s.method, s.amount, 'FULL'); U.sheet = null; U.ps = 'delivery'; U.pstack = ['home']; toast('✅ Payment successful · kit ordered'); }
+    else if (s.purpose === 'KREDIT_TOPUP') { krTopup(U.pid, s.amount, s.method + ' (in app)', 'pg_' + pad(nx('pay'), 8)); U.sheet = null; const e = holdDown(U.pid, 'Partner (in app)'); toast(e || '✅ Kredits added · down payment held'); }
     else if (s.purpose === 'DOWN_ASG') { recordDown(U.pid, s.method + ' (in app)', 'pg_' + pad(nx('pay'), 8)); U.sheet = null; alertA('Ops', `${me().name} paid the down payment in the app`); toast('✅ Down payment received'); }
     else if (s.purpose === 'DOWN_PAYMENT') { payDown(s.klr, s.method); U.sheet = null; toast('✅ Down payment received'); }
     else if (s.purpose === 'FORECLOSURE') { payForeclosure(s.klr, s.method); U.sheet = null; toast('✅ Foreclosure paid. Waiting for lender closure (W6).'); }
@@ -1177,6 +1183,7 @@ Object.assign(ACT, {
   assistOpen() { const p = me(), as = p.kit.assist, pi = currentPI(p); if (!as || !pi) return 'Nothing to confirm';
     if (as.path === 'FULL') { U.ps = 'review'; U.pstack = ['home']; return; }
     U.loanAmt = as.amount; U.plan = {code: as.plan, t: as.tenure}; U.consent = []; U.piChecked = false; U.ps = 'consent'; U.pstack = ['home', 'review', 'plan']; },
+  pHold() { const e = holdDown(U.pid, 'Partner (in app)'); if (e) return e; toast('✅ Down payment held in Kredits'); },
   pStmt() { const p = me(), a = p.kit.assign; a.stmt = true; a.stmtBy = 'Partner'; audit(p.id, 'Bank statement uploaded by partner'); alertA('Ops', `${p.name} uploaded a bank statement`); toast('Bank statement uploaded'); autoSubmit(p.id); },
   pSign() { const p = me(), a = p.kit.assign; if ((U.consent || []).length < 3) return 'All three consents are required'; if (!U.piChecked) return 'Open and check your PI first'; a.form = true; a.formAt = nowTs(); a.formBy = 'Partner (in app)'; audit(p.id, 'Application form signed by partner in app'); alertA('Ops', `${p.name} signed the EMI application form`); U.consent = []; U.piChecked = false; ACT.back(); toast('✅ Application form signed'); autoSubmit(p.id); },
   checkPI(no) { U.piChecked = true; U.modal = {type: 'pi', no}; },
@@ -1304,6 +1311,7 @@ PS.home = p => {
 PS.kit = p => {
   const a = p.kit.assign;
   if (a && a.status === 'SUBMITTED' && p.kit.status === 'LOAN_IN_PROGRESS') return PS.status(p);
+  if (a && a.status === 'LOAN_FAILED') return {title: 'Your kit', body: `<div class="note red mb12"><b>We could not approve EMI.</b></div><div class="pc sm">The Kapston team will call you to buy the kit with cash. Your ${inr(a.dp?.amount || 0)} down payment stays in your Kredits and counts toward the kit. If you don't want the kit, the Kredits are refunded.</div>`};
   if (a && ['PAYMENT_PENDING', 'KIT_ASSIGNED', 'APPLICATION_IN_PROGRESS'].includes(p.kit.status)) return kitAssigned(p, a);
   if (!a && ['NOT_STARTED', 'OWN_KIT_REJECTED', 'PI_EXPIRED', 'PI_GENERATED'].includes(p.kit.status)) {
     let body = p.kit.status === 'OWN_KIT_REJECTED' ? `<div class="note red mb12"><b>Own Kit request rejected</b><br>${esc(p.kit.rejectReason)}</div>` : '';
@@ -1352,12 +1360,14 @@ function kitAssigned(p, a) {
   if (a.mode === 'EMI') {
     body += `<div class="sumline"><span class="mut">Down payment</span><span>${inr(t.down)} ${a.downPaid ? bd('Paid', 'green') : bd('Pending', 'amber')}</span></div><div class="sumline"><span class="mut">Loan amount</span><span>${inr(t.amt)}</span></div><div class="sumline"><span class="mut">Tenure</span><span>${a.tenure} months</span></div>${t.c ? `<div class="sumline"><span class="mut">Indicative EMI</span><span>${inr(t.c.emi)}/month · ≈ ${inr(t.c.perPayout)} per payout</span></div>` : ''}
       <div class="xs mut mt8">Final EMI will be confirmed by ${S.lender.name}. EMIs are deducted from your Mon/Wed/Fri payouts.</div></div>
-      <div class="pc"><h4 class="mb8">Before we apply to ${S.lender.name}</h4>${ck(a.form, 'Application form signed', `<button class="btn pri sm" ${ca('go', 'appform')}>Sign</button>`)}${ck(a.stmt, 'Bank statement uploaded', `<label class="btn pri sm">Upload<input type="file" accept=".pdf,image/*" class="hide" onchange="act('pStmt')"></label><button class="btn sm" ${ca('pStmt')}>Sample</button>`)}${ck(a.downPaid, 'Down payment paid', `<button class="btn pri sm" ${ca('openPay', 'DOWN_ASG', a.down)}>Pay ${inr(a.down)}</button>`)}
+      <div class="pc"><h4 class="mb8">Before we apply to ${S.lender.name}</h4>${ck(a.form, 'Application form signed', `<button class="btn pri sm" ${ca('go', 'appform')}>Sign</button>`)}${ck(a.stmt, 'Bank statement uploaded', `<label class="btn pri sm">Upload<input type="file" accept=".pdf,image/*" class="hide" onchange="act('pStmt')"></label><button class="btn sm" ${ca('pStmt')}>Sample</button>`)}${ck(a.downPaid, `Down payment ${inr(a.down)} held in Kredits<div class="xs mut">Available Kredits ${inr(krAvail(p))} · deducted when you go live</div>`, krAvail(p) >= a.down - 0.005 ? `<button class="btn pri sm" ${ca('pHold')}>Use Kredits</button>` : `<button class="btn pri sm" ${ca('openPay', 'KREDIT_TOPUP', r2(a.down - krAvail(p)))}>Add ${inr(r2(a.down - krAvail(p)))}</button>`)}
       <div class="xs mut mt8">${asgReady(a) ? 'All done. Your application has moved to ' + S.lender.name + '.' : 'Complete these yourself, or with the Kapston team at the centre. Once all three are done, your application goes to ' + S.lender.name + ' automatically.'}</div></div>`;
     if (l) body += `<button class="btn pri block" ${ca('go', 'status')}>Track application</button>`;
   } else {
-    body += `<div class="sumline tot"><span>Pay</span><span>${inr(pi.total)}</span></div><div class="xs mut mt8">UPI, card or net banking. Or pay at the centre.</div></div>`;
-    return {title: 'Your kit', sub: 'Assigned', body, foot: `<button class="btn pri lg block" ${ca('openPay', 'FULL', pi.total)}>Pay ${inr(pi.total)}</button>`};
+    const due = cashDue(p);
+    if (a.status === 'CASH_OFFERED') body = `<div class="note red mb12"><b>Your EMI was not approved.</b> You can still get the kit by paying the balance. Your ${inr(pi.total - due)} down payment in Kredits counts toward it. If you don't want the kit, the Kapston team will refund your Kredits.</div>` + body;
+    body += `${due < pi.total ? `<div class="sumline"><span class="mut">Down payment (Kredits)</span><span>− ${inr(pi.total - due)}</span></div>` : ''}<div class="sumline tot"><span>Pay</span><span>${inr(due)}</span></div><div class="xs mut mt8">UPI, card or net banking. Or pay at the centre.</div></div>`;
+    return {title: 'Your kit', sub: 'Assigned', body, foot: `<button class="btn pri lg block" ${ca('openPay', 'FULL', due)}>Pay ${inr(due)}</button>`};
   }
   return {title: 'Your kit', sub: 'Assigned', body};
 }
@@ -1698,7 +1708,7 @@ Object.assign(ACT, {
   expirePI(no) { expirePI(no); },
   releaseHold(klr) { releaseKit(loanBy(klr)); audit(klr, 'Hold released by Finance'); },
   /* partners */
-  setBgv(pid, v) { partner(pid).bgv = v; audit(pid, 'BGV (SpringVerify) → ' + v); note(pid, 'Background verification: ' + v, v === 'Clear' ? 'BGV cleared.' : 'BGV status updated.'); },
+  setBgv(pid, v) { partner(pid).bgv = v; goLiveDeduct(partner(pid)); audit(pid, 'BGV (SpringVerify) → ' + v); note(pid, 'Background verification: ' + v, v === 'Clear' ? 'BGV cleared.' : 'BGV status updated.'); },
   toggleP(pid, f) { const p = partner(pid); p[f] = !p[f]; audit(pid, f + ' → ' + p[f]); },
   doOverride(pid) { const a = val('ovAct'), r = val('ovReason'); if (!r) return 'Reason is mandatory'; const e = overrideKit(pid, a, r); if (e) return e; U.modal = null; toast('Kit step overridden'); },
   /* config */
@@ -1841,6 +1851,7 @@ function assignBatch(b) {
 /* Partner can modify the assigned kit in the app (untick optional items they own) until the application is submitted.
    A new PI replaces the old one; the down payment is recalculated at the batch % (min 20% of the new PI). */
 const canModKit = (p, a) => a && a.status !== 'SUBMITTED' && !['PAID', 'KIT_ORDERED', 'KIT_DISPATCHED', 'KIT_DELIVERED'].includes(p.kit.status);
+const cashDue = p => { const a = asg(p), pi = currentPI(p); return r2(pi.total - (a?.dp?.status === 'HELD' ? a.dp.amount : 0)); };
 function asgModify(pid, sel, reason) {
   const p = partner(pid), a = asg(p), kit = kitById(a.kitId), old = currentPI(p);
   if (!canModKit(p, a)) return 'Kit can no longer be changed';
@@ -1870,6 +1881,37 @@ function autoSubmit(pid) {
   if (a.flag) { alertA('Ops', `${p.name}: checklist complete but row is not EMI-eligible`); return false; }
   const e = submitRow(pid); if (e) { alertA('Ops', 'Auto-submit failed: ' + e); return false; }
   toast(`📨 ${p.name}: application moved to lender (A1)`); return true;
+}
+/* Down payment (DP) lives in the partner's Kredits: held when the EMI file is prepared, deducted when the partner goes live.
+   Loan rejected → Business pushes a cash purchase (DP Kredits count toward it); if the partner declines, the held Kredits are released (refund). */
+const kr = p => (p.kredits = p.kredits || {bal: 0, held: 0, txns: []});
+const krAvail = p => r2(kr(p).bal - kr(p).held);
+function krTxn(p, type, amount, notes) { const k = kr(p); k.txns.unshift({id: 'KRT' + pad(nx('pay'), 6), at: nowTs(), type, amount: r2(amount), bal: k.bal, held: k.held, notes}); }
+function krTopup(pid, amount, method, ref) { const p = partner(pid), k = kr(p); k.bal = r2(k.bal + amount); krTxn(p, 'TOPUP', amount, `${method} · ${ref}`); S.payments.push({id: 'pay_' + pad(nx('pay'), 8), pid, method, amount, purpose: 'KREDIT_TOPUP', at: nowTs(), status: 'captured', ref}); }
+function holdDown(pid, by) {
+  const p = partner(pid), a = asg(p), k = kr(p);
+  if (a.downPaid) return null;
+  if (krAvail(p) < a.down - 0.005) return `Not enough Kredits: available ${inr(krAvail(p))}, down payment ${inr(a.down)}. Top up ${inr(r2(a.down - krAvail(p)))} first.`;
+  k.held = r2(k.held + a.down); a.downPaid = true; a.dp = {amount: a.down, status: 'HELD', at: nowTs(), by}; a.downPayId = 'KRH-' + pad(nx('pay'), 6);
+  krTxn(p, 'DP_HOLD', -a.down, `Kit down payment held · ${a.piNo}`);
+  note(pid, 'Down payment held in Kredits', `${inr(a.down)} is reserved in your Kredits. It is deducted when you go live on Kapston.`, 'kit');
+  audit(pid, `Down payment ${inr(a.down)} held in Kredits`, by);
+  autoSubmit(pid);
+  return null;
+}
+function releaseDown(p, why) {
+  const a = asg(p), k = kr(p); if (!a?.dp || a.dp.status !== 'HELD') return;
+  k.held = r2(Math.max(0, k.held - a.dp.amount)); a.dp.status = 'RELEASED'; a.dp.releasedAt = nowTs(); a.downPaid = false;
+  krTxn(p, 'DP_RELEASE', a.dp.amount, why);
+  note(p.id, 'Kredits refunded', `${inr(a.dp.amount)} down payment released back to your Kredits.`, 'home');
+  alertA('Finance', `${p.name}: ${inr(a.dp.amount)} DP Kredits released (${why})`);
+}
+function goLiveDeduct(p) { // called when the partner becomes live (BGV clear + kit step completed)
+  const a = asg(p), k = kr(p); if (!a?.dp || a.dp.status !== 'HELD' || !onboarded(p)) return;
+  k.held = r2(Math.max(0, k.held - a.dp.amount)); k.bal = r2(k.bal - a.dp.amount); a.dp.status = 'DEDUCTED'; a.dp.deductedAt = nowTs();
+  krTxn(p, 'DP_DEDUCT', -a.dp.amount, 'Kit down payment deducted on go-live');
+  note(p.id, 'Down payment deducted from Kredits', `${inr(a.dp.amount)} deducted now that you are live. Kredits balance ${inr(k.bal)}.`, 'home');
+  audit(p.id, `DP ${inr(a.dp.amount)} deducted from Kredits on go-live`);
 }
 function recordDown(pid, method, ref) {
   const p = partner(pid), a = asg(p), pi = currentPI(p);
@@ -1910,7 +1952,16 @@ Object.assign(ACT, {
   kbAssign() { const r = assignBatch(U.actx.nb); if (!r.startsWith('KB-')) return r; toast(`Batch ${r} assigned · PIs generated · partners notified`); U.actx.nb = batchDefaults(); U.actx.tab = 'rows'; },
   kbCheck(pid, f) { const a = asg(partner(pid)); a[f] = !a[f]; if (f === 'form' && a.form) a.formAt = nowTs(); audit(pid, (f === 'form' ? 'Application form signed' : 'Bank statement uploaded') + (a[f] ? '' : ' (undone)')); autoSubmit(pid); },
   kbDown(pid) { U.modal = {type: 'kbDown', pid}; },
-  kbDownSave() { const ref = val('kbdRef'); if (!ref) return 'Enter the payment reference'; recordDown(U.modal.pid, val('kbdMethod'), ref); U.modal = null; toast('Down payment recorded'); },
+  kbDownSave() { const pid = U.modal.pid, p = partner(pid), a = asg(p), top = +val('kbdTop') || 0;
+    if (top > 0) { const ref = val('kbdRef'); if (!ref) return 'Enter the top-up payment reference'; krTopup(pid, top, val('kbdMethod') + ' at centre', ref); }
+    const e = holdDown(pid, actor()); if (e) return e; U.modal = null; toast('Down payment held in Kredits'); },
+  kbCash(pid) { const p = partner(pid), a = asg(p); a.mode = 'FULL'; a.flag = null; a.status = 'CASH_OFFERED'; p.kit.status = 'PAYMENT_PENDING'; p.kit.path = 'Full payment (after loan rejection)';
+    const pi = currentPI(p), due = r2(pi.total - (a.dp?.status === 'HELD' ? a.dp.amount : 0));
+    note(pid, 'Buy your kit with cash', `Your EMI was not approved. Pay ${inr(due)} — your ${inr(a.dp?.amount || 0)} Kredits down payment counts toward the kit.`, 'kit');
+    audit(pid, 'Loan rejected → partner moved to cash purchase'); toast('Partner moved to cash purchase'); },
+  kbDeclined(pid) { const p = partner(pid), a = asg(p); releaseDown(p, 'Partner declined cash purchase after loan rejection'); const pi = currentPI(p); if (pi) pi.status = 'Cancelled';
+    a.removed = true; a.status = 'DECLINED'; p.kit.status = 'NOT_STARTED'; p.kit.piNo = null; p.kit.path = null;
+    audit(pid, 'Partner declined cash purchase · DP Kredits refunded'); toast('Kredits refunded · kit assignment closed'); },
   kbTerms(pid) { const a = asg(partner(pid)); U.modal = {type: 'kbTerms', pid, tenure: a.tenure, down: a.down}; },
   kbTermsSave() {
     const p = partner(U.modal.pid), a = asg(p), pi = currentPI(p), r = val('kbtReason'), t = +val('kbtTenure'), d = r2(+val('kbtDown'));
@@ -1928,7 +1979,7 @@ Object.assign(ACT, {
   kbKitItem(code) { const m = U.modal; m.sel = m.sel.includes(code) ? m.sel.filter(x => x !== code) : [...m.sel, code]; },
   kbKitSave() { const r = val('kbkReason'); if (!r) return 'Reason is mandatory'; const e = asgModify(U.modal.pid, U.modal.sel, r); if (e) return e; U.modal = null; toast('Kit modified · new PI generated · partner notified'); },
   kbPayCentre(pid) { U.modal = {type: 'kbFull', pid}; },
-  kbFullSave() { const p = partner(U.modal.pid), pi = currentPI(p), ref = val('kbfRef'); if (!ref) return 'Enter the payment reference'; const pay = payFull(p.id, val('kbfMethod') + ' at centre', pi.total, 'FULL'); pay.ref = ref; pay.collectedBy = actor(); asg(p).status = 'PAID'; U.modal = null; toast('Payment recorded · kit ordered'); },
+  kbFullSave() { const p = partner(U.modal.pid), pi = currentPI(p), ref = val('kbfRef'); if (!ref) return 'Enter the payment reference'; const pay = payFull(p.id, val('kbfMethod') + ' at centre', cashDue(p), 'FULL'); pay.ref = ref; pay.collectedBy = actor(); asg(p).status = 'PAID'; U.modal = null; toast('Payment recorded · kit ordered'); },
   kbSendLink(pid) { const p = partner(pid), pi = currentPI(p); note(pid, 'Payment link for your kit', `${pi.no} · ${inr(pi.total)}`, 'kit'); asg(p).linkSent = nowTs(); toast('Payment link sent to partner app'); },
   kbSubmit() {
     const rows = S.partners.filter(p => { const a = asgOpen(p); return a && a.mode === 'EMI' && asgReady(a) && !a.flag; });
@@ -1959,12 +2010,14 @@ AP.kitob = () => {
   if (tab === 'rows') {
     const chk = (p, a, f, lab) => a[f] ? `<span class="bd green" title="${lab}">✓ ${lab}</span>` : B(lab, 'sm', 'kitAssist', ca('kbCheck', p.id, f));
     const rows = all.slice().reverse().map(p => {
-      const a = asg(p), pi = piByNo(a.piNo), kit = kitById(a.kitId), open = a.status !== 'SUBMITTED' && !['PAID', 'KIT_ORDERED', 'KIT_DISPATCHED', 'KIT_DELIVERED'].includes(p.kit.status);
+      const a = asg(p), pi = piByNo(a.piNo), kit = kitById(a.kitId); let open = a.status !== 'SUBMITTED' && !['PAID', 'KIT_ORDERED', 'KIT_DISPATCHED', 'KIT_DELIVERED'].includes(p.kit.status);
       const t = a.mode === 'EMI' && pi ? asgTerms(pi, a) : null, l = a.klr && loanBy(a.klr);
-      const checks = a.mode !== 'EMI' ? (open ? `${B('Send payment link', 'sm', 'kitAssist', ca('kbSendLink', p.id))} ${B('Collected at centre', 'sm', 'kitAssist', ca('kbPayCentre', p.id))}${a.linkSent ? '<div class="xs mut">Link sent</div>' : ''}` : '<span class="xs mut">Paid</span>')
+      if (a.status === 'LOAN_FAILED') open = false;
+      const checks = a.status === 'LOAN_FAILED' ? `<span class="xs" style="color:var(--red)">EMI not approved · DP ${inr(a.dp?.amount || 0)} held in Kredits</span>` : a.mode !== 'EMI' ? (open ? `${B('Send payment link', 'sm', 'kitAssist', ca('kbSendLink', p.id))} ${B('Collected at centre', 'sm', 'kitAssist', ca('kbPayCentre', p.id))}${a.linkSent ? '<div class="xs mut">Link sent</div>' : ''}` : '<span class="xs mut">Paid</span>')
         : a.status === 'SUBMITTED' ? `<span class="xs mut">Form ✓ · Statement ✓ · Down ✓</span>${l && l.status === 'INFO_REQUIRED' ? `<div class="mt4">${(l.infoReq || []).map(d => B('Upload ' + d, 'sm pri', 'kitAssist', ca('bizUpload', l.klr, d))).join(' ')}</div>` : ''}`
-        : `<div class="row wrap" style="gap:4px">${a.form ? bd('✓ Form signed', 'green') : B('Form signed', 'sm', 'kitAssist', ca('kbCheck', p.id, 'form'))}${a.stmt ? bd('✓ Bank statement', 'green') : B('Upload statement', 'sm', 'kitAssist', ca('kbCheck', p.id, 'stmt'))}${a.downPaid ? bd('✓ Down payment', 'green') : B('Record down payment', 'sm', 'kitAssist', ca('kbDown', p.id))}</div>`;
-      const actions = open ? `${B('Modify kit', 'sm ghost', 'kitAssist', ca('kbKit', p.id))}${a.mode === 'EMI' ? B('Edit terms', 'sm ghost', 'kitAssist', ca('kbTerms', p.id)) + B('Switch to full', 'sm ghost', 'kitAssist', ca('kbToFull', p.id)) : ''}${B('Remove', 'sm ghost', 'kitAssist', ca('kbRemove', p.id))}` : (l ? `<button class="btn sm ghost" ${ca('aGo', 'appD', {klr: l.klr})}>${l.klr} ›</button>` : '');
+        : `<div class="row wrap" style="gap:4px">${a.form ? bd('✓ Form signed', 'green') : B('Form signed', 'sm', 'kitAssist', ca('kbCheck', p.id, 'form'))}${a.stmt ? bd('✓ Bank statement', 'green') : B('Upload statement', 'sm', 'kitAssist', ca('kbCheck', p.id, 'stmt'))}${a.downPaid ? bd('✓ DP held (Kredits)', 'green') : B('Hold DP in Kredits', 'sm', 'kitAssist', ca('kbDown', p.id))}</div>`;
+      const failed = a.status === 'LOAN_FAILED';
+      const actions = failed ? `${B('Partner buys on cash', 'sm pri', 'kitAssist', ca('kbCash', p.id))} ${B('Declined · refund Kredits', 'sm out', 'kitAssist', ca('kbDeclined', p.id))}` : open ? `${B('Modify kit', 'sm ghost', 'kitAssist', ca('kbKit', p.id))}${a.mode === 'EMI' ? B('Edit terms', 'sm ghost', 'kitAssist', ca('kbTerms', p.id)) + B('Switch to full', 'sm ghost', 'kitAssist', ca('kbToFull', p.id)) : ''}${B('Remove', 'sm ghost', 'kitAssist', ca('kbRemove', p.id))}` : (l ? `<button class="btn sm ghost" ${ca('aGo', 'appD', {klr: l.klr})}>${l.klr} ›</button>` : '');
       return `<tr><td>${p.name}<div class="xs mut mono">${p.id}</div></td><td class="mono xs">${a.batch}</td><td>${esc(kit.name)}<div class="xs"><a href="#" onclick="event.preventDefault();act('showPI','${a.piNo}')">${a.piNo}</a></div></td><td class="num">${pi ? inr(pi.total) : '—'}</td>
         <td>${a.mode === 'EMI' ? bd('EMI', 'blue') : bd('Full', 'purple')}${a.custom ? `<div class="mt4">${bd('Custom terms', 'amber')}</div>` : ''}${(a.partnerEdits || []).length ? `<div class="mt4" title="${esc(a.partnerEdits.map(e => fmtTs(e.at) + ': ' + inr(e.from) + ' → ' + inr(e.to)).join(' | '))}">${bd('Kit modified', 'blue')}</div>` : ''}${a.flag ? `<div class="xs" style="color:var(--red);max-width:180px">⚠ ${esc(a.flag)}</div>` : ''}</td>
         <td>${t ? `${a.tenure} m · down <b>${inr(t.down)}</b> (${t.pct}%)<div class="xs mut">Loan ${inr(t.amt)} · EMI ≈ ${t.c ? inr(t.c.emi) : '—'}</div>` : '—'}</td>
@@ -2335,8 +2388,12 @@ function renderModal() {
       ${r.status === 'Under review' ? `<div class="fld mt16"><label>Reject reason (mandatory to reject)</label><input id="okReason" class="inp" placeholder="e.g. Vacuum cleaner not visible in photos"></div>` : `<div class="note mt12">${r.status}${r.reason ? ': ' + esc(r.reason) : ''} · by ${r.decidedBy}</div>`}`;
     if (r.status === 'Under review') foot = `${B('Reject', 'out', 'ownKit', ca('okReject', r.id))}${B('Approve → Kit step Waived', 'green', 'ownKit', ca('okApprove', r.id))}`; }
   if (m.type === 'reject') { title = 'Reject application ' + m.klr; body = `<div class="fld"><label>Reason (mandatory, sent to lender as cancel · A5)</label><textarea id="rjReason" class="inp"></textarea></div>`; foot = `<button class="btn" ${ca('closeModal')}>Cancel</button><button class="btn pri" ${ca('rejectApp', m.klr)}>Reject</button>`; }
-  if (m.type === 'kbDown') { const p = partner(m.pid), a = p.kit.assign; title = 'Record down payment · ' + p.name; body = `<div class="statbox mb12"><div class="sumline"><span class="mut">PI</span><span>${a.piNo}</span></div><div class="sumline tot"><span>Down payment</span><span>${inr(a.down)}</span></div></div><div class="grid2"><div class="fld"><label>Method</label><select id="kbdMethod" class="inp"><option>UPI (Kapston QR)</option><option>Card (POS)</option><option>Payment link</option></select></div><div class="fld"><label>Payment reference</label><input id="kbdRef" class="inp" placeholder="UTR / slip no."></div></div><div class="xs mut mt8">Recorded before submission. Refunded automatically if the loan does not go through.</div>`; foot = `<button class="btn pri" ${ca('kbDownSave')}>Record ${inr(a.down)}</button>`; }
-  if (m.type === 'kbFull') { const p = partner(m.pid), pi = currentPI(p); title = 'Full payment collected at centre · ' + p.name; body = `<div class="statbox mb12"><div class="sumline tot"><span>${pi.no}</span><span>${inr(pi.total)}</span></div></div><div class="grid2"><div class="fld"><label>Method</label><select id="kbfMethod" class="inp"><option>UPI (Kapston QR)</option><option>Card (POS)</option></select></div><div class="fld"><label>Payment reference</label><input id="kbfRef" class="inp"></div></div>`; foot = `<button class="btn pri" ${ca('kbFullSave')}>Record payment</button>`; }
+  if (m.type === 'kbDown') { const p = partner(m.pid), a = p.kit.assign, av = krAvail(p), short = r2(Math.max(0, a.down - av)); title = 'Down payment from Kredits · ' + p.name;
+    body = `<div class="statbox mb12"><div class="sumline"><span class="mut">Kredits balance</span><span>${inr(kr(p).bal)}</span></div><div class="sumline"><span class="mut">Already held</span><span>${inr(kr(p).held)}</span></div><div class="sumline"><span class="mut">Available</span><span class="b">${inr(av)}</span></div><div class="sumline tot"><span>Down payment to hold</span><span>${inr(a.down)}</span></div></div>
+      ${short > 0 ? `<div class="note mb12 xs">Short by ${inr(short)}. Collect a Kredits top-up first.</div>` : ''}<div class="grid3"><div class="fld"><label>Top-up amount</label><input id="kbdTop" type="number" class="inp" value="${short || ''}" placeholder="0"></div><div class="fld"><label>Method</label><select id="kbdMethod" class="inp"><option>UPI (Kapston QR)</option><option>Card (POS)</option><option>Cash</option></select></div><div class="fld"><label>Top-up reference</label><input id="kbdRef" class="inp" placeholder="UTR / slip no."></div></div>
+      <div class="xs mut mt8">The amount stays in the partner's Kredits as a hold. It is deducted when the partner goes live. If the loan is rejected and the partner does not buy on cash, the hold is released.</div>`;
+    foot = `<button class="btn pri" ${ca('kbDownSave')}>Hold ${inr(a.down)} in Kredits</button>`; }
+  if (m.type === 'kbFull') { const p = partner(m.pid), pi = currentPI(p); title = 'Full payment collected at centre · ' + p.name; body = `<div class="statbox mb12"><div class="sumline"><span class="mut">${pi.no}</span><span>${inr(pi.total)}</span></div>${cashDue(p) < pi.total ? `<div class="sumline"><span class="mut">DP held in Kredits (deducted on go-live)</span><span>− ${inr(pi.total - cashDue(p))}</span></div>` : ''}<div class="sumline tot"><span>Collect now</span><span>${inr(cashDue(p))}</span></div></div><div class="grid2"><div class="fld"><label>Method</label><select id="kbfMethod" class="inp"><option>UPI (Kapston QR)</option><option>Card (POS)</option></select></div><div class="fld"><label>Payment reference</label><input id="kbfRef" class="inp"></div></div>`; foot = `<button class="btn pri" ${ca('kbFullSave')}>Record payment</button>`; }
   if (m.type === 'kbKit') { const p = partner(m.pid), a = p.kit.assign, kit = kitById(a.kitId), old = currentPI(p), lines = kitLines(kit, m.sel), tot = sum(lines, l => l.total), pct = a.downPct ?? MIN_DOWN_PCT, dn = r2(Math.max(Math.ceil(tot * pct / 100), tot - loanCap(tot))); wide = true; title = 'Modify kit · ' + p.name;
     body = `<div class="note blue xs mb12">Add or remove optional items. Mandatory items are locked. A new PI replaces ${old.no}; the partner is notified and sees the kit read-only.</div>` + tbl(['', 'Item', 'Qty', '#Line total', 'Type'], kit.items.map(i => { const s = sku(i.sku), on = m.sel.includes(i.sku); return `<tr><td><input type="checkbox" style="accent-color:var(--red);width:16px;height:16px" ${on ? 'checked' : ''} ${i.m || !s.active ? 'disabled' : `onchange="act('kbKitItem','${i.sku}')"`}></td><td>${s.ic} ${esc(s.name)}${!s.active ? ' <span class="xs" style="color:var(--red)">unavailable</span>' : ''}</td><td>${i.qty}</td><td class="num">${inr(lineFor(i.sku, i.qty).total)}</td><td>${i.m ? '🔒 Mandatory' : 'Optional'}</td></tr>`; }), '', true)
       + `<div class="grid2 mt12"><div class="statbox"><div class="sumline"><span class="mut">Current PI</span><span>${inr(old.total)}</span></div><div class="sumline"><span class="mut">New kit value</span><span class="b">${inr(tot)}</span></div>${a.mode === 'EMI' ? `<div class="sumline"><span class="mut">Down payment (${pct}%)</span><span>${a.downPaid ? inr(a.down) + ' (recorded)' : inr(dn)}</span></div><div class="sumline"><span class="mut">Loan amount</span><span>${inr(r2(tot - (a.downPaid ? a.down : dn)))}</span></div>` : ''}</div><div class="fld"><label>Reason (mandatory)</label><textarea id="kbkReason" class="inp" placeholder="e.g. Partner already owns the ladder"></textarea></div></div>`;
