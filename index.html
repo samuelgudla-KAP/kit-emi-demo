@@ -399,6 +399,7 @@ function seed() {
       P('PRT2606BLRA7K','Priya Sharma','Lead','Beauty','Bengaluru','Karnataka',{bgv:'In progress'}),
       P('PRT2604HYDK9P','Suresh Reddy','Individual','Cleaning','Hyderabad','Telangana',{bgv:'Clear',mg:true}),
       P('PRT2605HYDO4R','Kiran Rao','Individual','Cleaning','Hyderabad','Telangana',{bgv:'Clear'}),
+      P('PRT2608HYDS6V','Sunil Varma','Individual','Cleaning','Hyderabad','Telangana',{bgv:'Clear',screening:'Pending',pstatus:'Screening'}),
       P('PRT2606PUNM2S','Meena Joshi','Individual','Beauty','Pune','Maharashtra',{bgv:'Clear',bankOk:false}),
       P('PRT2607CHNH3L','Anil Yadav','Helper','Cleaning','Chennai','Tamil Nadu',{bgv:'Clear'}),
       P('PRT2603CHNL5D','Lakshmi Devi','Lead','Beauty','Chennai','Tamil Nadu',{bgv:'Clear',mg:true}),
@@ -426,7 +427,7 @@ function P(id, name, type, cat, city, state, o = {}) {
   const h = hash(id);
   return {id, name, type, cat, city, state, mobile:'+91 98' + pad(h % 100000000, 8), email: name.split(' ')[0].toLowerCase() + '@mail.example',
     pan: 'ABC' + 'DEFGH'[h % 5] + 'E' + pad(h % 10000, 4) + 'F', aadhaar4: pad(h % 10000, 4), dob: '199' + (h % 9) + '-0' + (1 + h % 9) + '-1' + (h % 9), gender: h % 2 ? 'M' : 'F',
-    joined: '2026-11-' + pad(10 + h % 10, 2), kyc: true, bankOk: o.bankOk !== false,
+    joined: '2026-11-' + pad(10 + h % 10, 2), kyc: true, bankOk: o.bankOk !== false, screening: o.screening || 'Passed', pstatus: o.pstatus || 'Training',
     bank: {holder: name, acc: '9180100' + pad(h % 100000000, 8), ifsc: 'UTIB000' + pad(h % 10000, 4)},
     father: ['Ramaiah','Venkatesh','Narasimha','Bheemanna','Srinivas','Krishnaiah','Mallesh'][h % 7] + ' ' + name.split(' ').slice(-1)[0], addr: 'House No ' + (1 + h % 240) + '-' + (h % 90) + ', Ward ' + (1 + h % 30), pin: ({Hyderabad:'5000', Bengaluru:'5600', Pune:'4110', Chennai:'6000'}[city] || '5000') + pad(10 + h % 80, 2), expIncome: 25000 + (h % 6) * 5000,
     kredits: {bal: o.kredits ?? (1500 + h % 2500), held: 0, txns: []},
@@ -557,6 +558,8 @@ function eligiblePlans(value) { return S.plans.filter(p => p.active && value >= 
 function emiEligibility(p, value, kit) {
   if (!['Individual','Lead'].includes(p.type)) return 'EMI is available for Individual and Lead partners only.';
   if (!p.kyc) return 'EMI needs verified KYC.';
+  if (p.screening !== 'Passed' || p.pstatus !== 'Training') return `Kit loan needs screening passed and partner status Training (now: screening ${p.screening || 'Pending'}, status ${p.pstatus || '—'}).`;
+  if (p.bgv !== 'Clear') return `Kit loan needs BGV verified (now: ${p.bgv}).`;
   if (!p.bankOk) return 'EMI needs verified bank details. Complete penny-drop verification first.';
   if (activeLoan(p.id) || liveLoan(p.id)) return 'You already have a kit loan. Only one kit loan is allowed at a time.';
   if (p.reapplyAfter && S.today < p.reapplyAfter) return `You can reapply for EMI after ${fmtD(p.reapplyAfter)}.`;
@@ -1980,7 +1983,7 @@ function navCount(k) {
 }
 function aGo(page, ctx) { U.admin = page; U.actx = ctx || {}; window.scrollTo(0, 0); }
 /* Every manual decision that changes money, kit or loan state asks for a reason; the reason is stored with the audit entry */
-const REASON_TITLES = {kbToFull: 'Switch to Kit with full payment', kbRemove: 'Remove partner from batch', kbCash: 'Move to cash purchase after loan rejection', kbDeclined: 'Partner declined · refund Kredits', cancelApp: 'Cancel EMI application', exitRecover: 'Partner exit · recover loan balance', okApprove: 'Approve Own Kit (waive kit step)', releaseHold: 'Release disbursal hold', setBgvR: 'Change BGV status', toggleBank: 'Change bank verification'};
+const REASON_TITLES = {kbToFull: 'Switch to Kit with full payment', kbRemove: 'Remove partner from batch', kbCash: 'Move to cash purchase after loan rejection', kbDeclined: 'Partner declined cash purchase · drop-out', kbDeactivate: 'Deactivate account · refund down payment', cancelApp: 'Cancel EMI application', exitRecover: 'Partner exit · recover loan balance', okApprove: 'Approve Own Kit (waive kit step)', releaseHold: 'Release disbursal hold', setBgvR: 'Change BGV status', toggleBank: 'Change bank verification'};
 Object.assign(ACT, {
   needReason(action, ...args) { U.modal = {type: 'reason', action, args}; },
   reasonGo() { const r = val('rsnText'), m = U.modal; if (!r || r.length < 5) return 'Enter a reason (at least 5 characters)'; U.modal = null; U.lastReason = r; const e = ACT[m.action](...m.args, r); U.lastReason = null; return e; },
@@ -2249,7 +2252,7 @@ function exitRecover(pid, reason) {
 Object.assign(ACT, {exitRecover});
 function goLiveDeduct(p) { // called when the partner becomes live (BGV clear + kit step completed)
   const a = asg(p), k = kr(p); if (!a?.dp || a.dp.status !== 'HELD' || !onboarded(p)) return;
-  k.held = r2(Math.max(0, k.held - a.dp.amount)); k.bal = r2(k.bal - a.dp.amount); a.dp.status = 'DEDUCTED'; a.dp.deductedAt = nowTs();
+  p.pstatus = 'Live'; k.held = r2(Math.max(0, k.held - a.dp.amount)); k.bal = r2(k.bal - a.dp.amount); a.dp.status = 'DEDUCTED'; a.dp.deductedAt = nowTs();
   krTxn(p, 'DP_DEDUCT', -a.dp.amount, 'Kit down payment deducted on go-live');
   (S.finLedger = S.finLedger || []).unshift({type: 'Kit DP', pid: p.id, name: p.name, kitValue: a.total || 0, dp: a.dp.amount, at: nowTs(), method: 'Kredits', ref: a.downPayId, kreditsDeducted: a.dp.amount, receipt: 'RCPT-' + pad(nx('pay'), 6), loanRemaining: r2((a.total || 0) - a.dp.amount)});
   note(p.id, 'Down payment deducted from Kredits', `${inr(a.dp.amount)} deducted now that you are live. Kredits balance ${inr(k.bal)}.`, 'home');
@@ -2301,9 +2304,16 @@ Object.assign(ACT, {
     const pi = currentPI(p), due = r2(pi.total - (a.dp?.status === 'HELD' ? a.dp.amount : 0));
     note(pid, 'Buy your kit with cash', `Your EMI was not approved. Pay ${inr(due)} — your ${inr(a.dp?.amount || 0)} Kredits down payment counts toward the kit.`, 'kit');
     audit(pid, 'Loan rejected → partner moved to cash purchase'); toast('Partner moved to cash purchase'); },
-  kbDeclined(pid, reason) { const p = partner(pid), a = asg(p); releaseDown(p, 'Partner declined cash purchase after loan rejection'); const pi = currentPI(p); if (pi) pi.status = 'Cancelled';
-    a.removed = true; a.status = 'DECLINED'; p.kit.status = 'NOT_STARTED'; p.kit.piNo = null; p.kit.path = null;
-    audit(pid, 'Partner declined cash purchase · DP Kredits refunded'); toast('Kredits refunded · kit assignment closed'); },
+  kbDeclined(pid, reason) { const p = partner(pid), a = asg(p); const pi = currentPI(p); if (pi) pi.status = 'Cancelled';
+    a.status = 'DECLINED'; p.kit.status = 'NOT_STARTED'; p.kit.piNo = null; p.kit.path = null; p.pstatus = 'Drop-out · deactivation pending';
+    if (a.dp && a.dp.status === 'HELD') a.dp.refundOn = 'DEACTIVATION';
+    note(pid, 'Onboarding stopped', `You chose not to buy the kit on cash. Your down payment ${a.dp ? inr(a.dp.amount) : ''} stays in Kredits and is refunded when your account is deactivated.`, 'home');
+    alertA('Ops', `${p.name}: dropped out after loan rejection · deactivate the account to refund the DP`);
+    audit(pid, 'Partner declined cash purchase · drop-out · DP refund on deactivation'); toast('Drop-out recorded · DP is refunded when the account is deactivated'); },
+  kbDeactivate(pid, reason) { const p = partner(pid), a = asg(p);
+    if (p.pstatus !== 'Drop-out · deactivation pending') return 'Only drop-out partners can be deactivated here';
+    p.pstatus = 'Deactivated'; p.deactivatedAt = nowTs(); releaseDown(p, 'Account deactivated after drop-out · DP refunded'); if (a) { a.removed = true; if (a.dp) a.dp.refundOn = null; }
+    audit(pid, 'Account deactivated · DP Kredits refunded', reason); toast('Account deactivated · down payment refunded to Kredits'); },
   kbTerms(pid) { const a = asg(partner(pid)); U.modal = {type: 'kbTerms', pid, tenure: a.tenure, down: a.down}; },
   kbTermsSave() {
     const p = partner(U.modal.pid), a = asg(p), pi = currentPI(p), r = val('kbtReason'), t = +val('kbtTenure'), d = r2(+val('kbtDown'));
@@ -2360,7 +2370,7 @@ AP.kitob = () => {
         : a.status === 'SUBMITTED' ? `<span class="xs mut">Form ✓ · Statement ✓ · Down ✓</span>${l && l.status === 'INFO_REQUIRED' ? `<div class="mt4">${(l.infoReq || []).map(d => B('Upload ' + d, 'sm pri', 'kitAssist', ca('bizUpload', l.klr, d))).join(' ')}</div>` : ''}`
         : `<div class="row wrap" style="gap:4px">${a.esign ? `${bd('✓ Docs e-signed', 'green')}<button class="btn sm ghost" ${ca('esViewAdmin', p.id)}>View pack</button>` : a.form ? bd('✓ Form signed (paper)', 'green') : `${B('Send e-sign link', 'sm', 'kitAssist', ca('esSendLink', p.id))}${a.esLink ? '<span class="xs mut">link sent</span>' : ''}${B('Paper signed', 'sm ghost', 'kitAssist', ca('kbCheck', p.id, 'form'))}`}${a.stmt ? bd('✓ Bank statement', 'green') : B('Upload statement', 'sm', 'kitAssist', ca('kbCheck', p.id, 'stmt'))}${a.downPaid ? bd('✓ DP held (Kredits)', 'green') : B('Hold DP in Kredits', 'sm', 'kitAssist', ca('kbDown', p.id))}</div>`;
       const failed = a.status === 'LOAN_FAILED';
-      const actions = failed ? `${B('Partner buys on cash', 'sm pri', 'kitAssist', ca('needReason', 'kbCash', p.id))} ${B('Declined · refund Kredits', 'sm out', 'kitAssist', ca('needReason', 'kbDeclined', p.id))}` : open ? `${B('Modify kit', 'sm ghost', 'kitAssist', ca('kbKit', p.id))}${a.mode === 'EMI' ? B('Edit terms', 'sm ghost', 'kitAssist', ca('kbTerms', p.id)) + B('Switch to full', 'sm ghost', 'kitAssist', ca('needReason', 'kbToFull', p.id)) : ''}${B('Remove', 'sm ghost', 'kitAssist', ca('needReason', 'kbRemove', p.id))}` : (l ? `<button class="btn sm ghost" ${ca('aGo', 'appD', {klr: l.klr})}>${l.klr} ›</button>` : '');
+      const actions = a.status === 'DECLINED' ? (p.pstatus === 'Deactivated' ? bd('Deactivated · DP refunded', 'grey') : `<span class="xs mut">DP ${a.dp ? inr(a.dp.amount) : ''} held until deactivation</span> ${B('Deactivate · refund DP', 'sm out', 'kitAssist', ca('needReason', 'kbDeactivate', p.id))}`) : failed ? `${B('Partner buys on cash', 'sm pri', 'kitAssist', ca('needReason', 'kbCash', p.id))} ${B('Declined · drop-out', 'sm out', 'kitAssist', ca('needReason', 'kbDeclined', p.id))}` : open ? `${B('Modify kit', 'sm ghost', 'kitAssist', ca('kbKit', p.id))}${a.mode === 'EMI' ? B('Edit terms', 'sm ghost', 'kitAssist', ca('kbTerms', p.id)) + B('Switch to full', 'sm ghost', 'kitAssist', ca('needReason', 'kbToFull', p.id)) : ''}${B('Remove', 'sm ghost', 'kitAssist', ca('needReason', 'kbRemove', p.id))}` : (l ? `<button class="btn sm ghost" ${ca('aGo', 'appD', {klr: l.klr})}>${l.klr} ›</button>` : '');
       return `<tr><td>${p.name}<div class="xs mut mono">${p.id}</div></td><td class="mono xs">${a.batch}</td><td>${esc(kit.name)}<div class="xs"><a href="#" onclick="event.preventDefault();act('showPI','${a.piNo}')">${a.piNo}</a></div></td><td class="num">${pi ? inr(pi.total) : '—'}</td>
         <td>${a.mode === 'EMI' ? bd('EMI', 'blue') : bd('Full', 'purple')}${a.custom ? `<div class="mt4">${bd('Custom terms', 'amber')}</div>` : ''}${(a.partnerEdits || []).length ? `<div class="mt4" title="${esc(a.partnerEdits.map(e => fmtTs(e.at) + ': ' + inr(e.from) + ' → ' + inr(e.to)).join(' | '))}">${bd('Kit modified', 'blue')}</div>` : ''}${a.flag ? `<div class="xs" style="color:var(--red);max-width:180px">⚠ ${esc(a.flag)}</div>` : ''}</td>
         <td>${t ? `${a.tenure} m · down <b>${inr(t.down)}</b> (${t.pct}%)<div class="xs mut">Loan ${inr(t.amt)} · EMI ≈ ${t.c ? inr(t.c.emi) : '—'}</div>` : '—'}</td>
@@ -2383,12 +2393,12 @@ AP.kitob = () => {
       <div class="statbox" style="grid-column:span 2;padding:12px 14px"><div class="sumline"><span class="mut">Kit value (PI)</span><span>${inr(kv)}</span></div><div class="sumline"><span class="mut">Down payment (before submission)</span><span class="b">${inr(down)}</span></div><div class="sumline"><span class="mut">Loan amount</span><span>${inr(loanA)}</span></div>${c ? `<div class="sumline"><span class="mut">Indicative EMI</span><span>${inr(c.emi)} × ${b.tenure} · ≈ ${inr(c.perPayout)} per payout</span></div>` : ''}</div></div>` : ''}`;
   const ids = cand.map(p => p.id).join(',');
   const rows = cand.map(p => { const why = b.mode === 'EMI' ? emiEligibility(p, kv, kit) : null, on = b.pick.includes(p.id);
-    return `<tr><td><input type="checkbox" style="accent-color:var(--red);width:16px;height:16px" ${on ? 'checked' : ''} ${ed ? `onchange="act('kbPick','${p.id}')"` : 'disabled'}></td><td>${p.name}<div class="xs mut mono">${p.id}</div></td><td>${p.type}</td><td>${p.city}</td><td>${p.kyc ? '✓' : bd('Pending', 'amber')}</td><td>${p.bankOk ? '✓' : bd('Pending', 'amber')}</td><td>${bd(p.bgv, p.bgv === 'Clear' ? 'green' : 'amber')}</td><td>${kitStageBadge(p)}</td>
+    return `<tr><td><input type="checkbox" style="accent-color:var(--red);width:16px;height:16px" ${on ? 'checked' : ''} ${ed ? `onchange="act('kbPick','${p.id}')"` : 'disabled'}></td><td>${p.name}<div class="xs mut mono">${p.id}</div></td><td>${p.type}</td><td>${p.city}</td><td>${bd(p.screening === 'Passed' ? 'Passed' : 'Screening ' + (p.screening || 'Pending'), p.screening === 'Passed' ? 'green' : 'amber')} ${bd(p.pstatus || '—', p.pstatus === 'Training' ? 'blue' : 'grey')}</td><td>${p.kyc ? '✓' : bd('Pending', 'amber')}</td><td>${p.bankOk ? '✓' : bd('Pending', 'amber')}</td><td>${bd(p.bgv, p.bgv === 'Clear' ? 'green' : 'amber')}</td><td>${kitStageBadge(p)}</td>
       <td>${why ? `<span class="xs" style="color:var(--red)">⚠ ${esc(why)}</span><div class="xs mut">Assign full payment or remove</div>` : b.mode === 'EMI' ? bd('EMI-eligible', 'green') : '—'}</td></tr>`; });
   return head + tabs + card('1 · Kit and payment structure for this batch', form)
-    + card(`2 · Partners (${b.pick.length} of ${cand.length} selected)`, tbl([`<input type="checkbox" ${b.pick.length && b.pick.length === cand.length ? 'checked' : ''} ${ed && cand.length ? `onchange="act('kbAll','${ids}')"` : 'disabled'}>`, 'Partner', 'Type', 'City', 'KYC', 'Bank', 'BGV', 'Kit step', 'EMI eligibility'], rows),
+    + card(`2 · Partners (${b.pick.length} of ${cand.length} selected)`, tbl([`<input type="checkbox" ${b.pick.length && b.pick.length === cand.length ? 'checked' : ''} ${ed && cand.length ? `onchange="act('kbAll','${ids}')"` : 'disabled'}>`, 'Partner', 'Type', 'City', 'Screening · status', 'KYC', 'Bank', 'BGV', 'Kit step', 'EMI eligibility'], rows),
       B(`Assign kit to ${b.pick.length} partner(s)`, b.pick.length ? 'pri' : '', 'kitAssist', ca('kbAssign')))
-    + `<div class="note blue xs">Assigning generates a PI for each partner and notifies them. Ineligible EMI rows are flagged in Assigned partners, where the team switches them to full payment or removes them. Helpers are never added to kit batches.</div>`;
+    + `<div class="note blue xs">Kit loans are raised only from here, for partners who passed screening, are in Training and have BGV verified (BR-28); the loan application starts automatically from the initial kit order. Assigning generates a PI for each partner and notifies them. Ineligible EMI rows are flagged in Assigned partners, where the team switches them to full payment or removes them. Helpers are never added to kit batches.</div>`;
 };
 AP.kitmaster = () => {
   const tab = U.actx.tab || 'kits';
