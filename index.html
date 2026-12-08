@@ -783,7 +783,7 @@ function later(fn, ms) { setTimeout(() => { fn(); save(); render(); }, ms); }
    ========================================================= */
 const KIT_LABEL = {NA:'Not required (Helper)', NOT_STARTED:'Not started', OWN_KIT_REQUESTED:'Own Kit under review', OWN_KIT_REJECTED:'Own Kit rejected', WAIVED:'Waived',
   ASSIGNED_OFFLINE:'Assigned offline', PI_GENERATED:'PI generated', PAYMENT_PENDING:'Payment pending', LOAN_IN_PROGRESS:'EMI in progress', PI_EXPIRED:'PI expired',
-  PAID:'Paid', KIT_ORDERED:'Kit ordered', KIT_DISPATCHED:'Ready for pickup at office', KIT_DELIVERED:'Kit collected at office (Completed)', KIT_ASSIGNED:'Kit assigned', APPLICATION_IN_PROGRESS:'EMI application in progress'};
+  PAID:'Paid', KIT_ORDERED:'Kit ordered', KIT_DISPATCHED:'Ready for pickup (e-commerce team)', KIT_DELIVERED:'Kit collected from e-commerce team (Completed)', KIT_ASSIGNED:'Kit assigned', APPLICATION_IN_PROGRESS:'EMI application in progress'};
 const KIT_TONE = {WAIVED:'green', KIT_DELIVERED:'green', ASSIGNED_OFFLINE:'green', OWN_KIT_REJECTED:'red', PI_EXPIRED:'red', LOAN_IN_PROGRESS:'blue', APPLICATION_IN_PROGRESS:'blue', KIT_ASSIGNED:'amber', OWN_KIT_REQUESTED:'amber', PAYMENT_PENDING:'amber', KIT_ORDERED:'purple', KIT_DISPATCHED:'purple', PAID:'purple'};
 const LOAN_ADMIN = {SUBMITTED:'Submitted', LENDER_REVIEW:'Lender review', INFO_REQUIRED:'Info required', OFFER_READY:'Lender approved', LENDER_REJECTED:'Lender rejected',
   OFFER_ACCEPTED:'Offer accepted', KAPSTON_APPROVAL_PENDING:'Pending L', KAPSTON_REJECTED:'Kapston rejected', CANCELLED:'Cancelled', DISBURSAL_REQUESTED:'Disbursal requested',
@@ -855,13 +855,13 @@ function createOrder(p, pi, src) {
   return o;
 }
 /* Kit is not couriered: after full payment or loan disbursal it is prepared at the Kapston office and the partner collects it there */
-const officeFor = p => ({addr: seller(p.state).addr, hours: 'Mon–Sat, 10:00 am – 6:00 pm', name: 'Kapston office, ' + p.city});
+const officeFor = p => ({addr: seller(p.state).addr, hours: 'Mon–Sat, 10:00 am – 6:00 pm', name: 'Kapston e-commerce team (kit disbursal), ' + p.city});
 function dispatchOrder(id) {
   const o = orderById(id); o.status = 'KIT_DISPATCHED'; o.dispatchedAt = nowTs();
   const p = partner(o.pid); p.kit.status = 'KIT_DISPATCHED';
   const l = p.kit.klr && loanBy(p.kit.klr); if (l) l.timeline.push(['KIT_DISPATCHED', nowTs()]);
   const of = officeFor(p); note(p.id, 'Your kit is ready for pickup', `Visit ${of.name} (${of.addr}), ${of.hours}. Show pickup code ${o.otp} at the counter.`, 'kit');
-  audit(o.id, 'Ready for pickup at office'); alertA('Ops', `${p.name}: kit ${o.id} ready for pickup at office`);
+  audit(o.id, 'Ready for pickup (e-commerce team)'); alertA('Ops', `${p.name}: kit ${o.id} ready for pickup at office`);
 }
 function deliverOrder(id, by) {
   const o = orderById(id); o.status = 'KIT_DELIVERED'; o.deliveredAt = nowTs(); o.deliveredBy = by;
@@ -1759,7 +1759,7 @@ PS.consent = p => {
       <div class="note blue xs">We store the time, IP address and app version of each consent. You stay in the Kapston app; no lender app install needed.</div>`,
     foot: `<button class="btn pri lg block ${c.length === 3 && U.piChecked ? '' : 'dis'}" ${ca('submitEmi')}>Submit EMI application · ${inr(U.loanAmt)}</button>`};
 };
-const P8 = [['Submitted', ['SUBMITTED']], ['Lender review', ['LENDER_REVIEW', 'INFO_REQUIRED']], ['Offer ready', ['OFFER_READY']], ['Kapston approval', ['OFFER_ACCEPTED', 'KAPSTON_APPROVAL_PENDING', 'DISBURSAL_REQUESTED']], ['Disbursed', ['DISBURSED', 'ACTIVE']], ['Ready for pickup', ['KIT_DISPATCHED']], ['Collected at office', ['KIT_RECEIVED']]];
+const P8 = [['Submitted', ['SUBMITTED']], ['Lender review', ['LENDER_REVIEW', 'INFO_REQUIRED']], ['Offer ready', ['OFFER_READY']], ['Kapston approval', ['OFFER_ACCEPTED', 'KAPSTON_APPROVAL_PENDING', 'DISBURSAL_REQUESTED']], ['Disbursed', ['DISBURSED', 'ACTIVE']], ['Ready for pickup', ['KIT_DISPATCHED']], ['Kit collected', ['KIT_RECEIVED']]];
 PS.status = p => {
   const l = (p.kit.klr && loanBy(p.kit.klr)) || partnerLoan(p.id);
   if (!l) return {title: 'Application', body: '<div class="empty">No application</div>'};
@@ -1802,7 +1802,7 @@ PS.delivery = p => {
   const st = ['KIT_ORDERED', 'KIT_DISPATCHED', 'KIT_DELIVERED'], i = st.indexOf(o.status), of = officeFor(p);
   const pi = piByNo(o.piNo);
   return {title: 'Kit pickup', sub: 'Order ' + o.id,
-    body: `<div class="pc"><div class="tl">${['Kit being prepared at office', 'Ready for pickup', 'Collected at office'].map((t, k) => `<div class="it ${k < i ? 'done' : k === i ? 'cur' : 'pend'}"><div class="t">${t}</div></div>`).join('')}</div></div>
+    body: `<div class="pc"><div class="tl">${['Kit being prepared by e-commerce team', 'Ready for pickup', 'Collected'].map((t, k) => `<div class="it ${k < i ? 'done' : k === i ? 'cur' : 'pend'}"><div class="t">${t}</div></div>`).join('')}</div></div>
       ${o.status === 'KIT_DISPATCHED' ? `<div class="pc" style="border:1.5px solid var(--red)"><h4>Your kit is ready 🎉</h4><div class="sm mut mt4">Visit the office and show this pickup code at the counter. The Kapston team checks the items with you and hands over the kit.</div>
           <div class="center mt12"><div class="xs mut sb">PICKUP CODE</div><div style="font-size:34px;font-weight:800;letter-spacing:10px">${o.otp}</div></div></div>`
         : o.status === 'KIT_DELIVERED' ? `<div class="note green">Collected on ${fmtTs(o.deliveredAt)}. Kit step completed.</div>`
@@ -1967,7 +1967,7 @@ const NAV = [
   ['partners', 'Partner'],
   ['g:kitemi', 'Kit & EMI', 'kitemi', [['kitob', 'Kit Onboarding'], ['kitmaster', 'Kit Master'], ['kitreq', 'Kit Requests'], ['apps', 'Loan Applications'], ['accounts', 'Loan Accounts'], ['remit', 'Monthly EMI Remittance'], ['reports', 'Reports']]],
   ['g:config', 'EMI Configuration', 'config', [['lender', 'Lender & EMI Plans'], ['rules', 'Recovery Rules'], ['approvers', 'Approver Config']]],
-  ['payout', 'Payout Automation'],
+  ['payout', 'Kit EMI in Payouts'],
   ['g:system', 'System Logs', 'system', [['apilog', 'API & Webhook Log'], ['audit', 'Audit Trail']]],
 ];
 const navOn = k => U.admin === k || U.admin === k + 'D' || U.admin.startsWith(k.slice(0, -1) + 'D');
@@ -1980,7 +1980,7 @@ function navCount(k) {
 }
 function aGo(page, ctx) { U.admin = page; U.actx = ctx || {}; window.scrollTo(0, 0); }
 /* Every manual decision that changes money, kit or loan state asks for a reason; the reason is stored with the audit entry */
-const REASON_TITLES = {kbToFull: 'Switch to Kit with full payment', kbRemove: 'Remove partner from batch', kbCash: 'Move to cash purchase after loan rejection', kbDeclined: 'Partner declined · refund Kredits', cancelApp: 'Cancel EMI application', okApprove: 'Approve Own Kit (waive kit step)', releaseHold: 'Release disbursal hold', setBgvR: 'Change BGV status', toggleBank: 'Change bank verification'};
+const REASON_TITLES = {kbToFull: 'Switch to Kit with full payment', kbRemove: 'Remove partner from batch', kbCash: 'Move to cash purchase after loan rejection', kbDeclined: 'Partner declined · refund Kredits', cancelApp: 'Cancel EMI application', exitRecover: 'Partner exit · recover loan balance', okApprove: 'Approve Own Kit (waive kit step)', releaseHold: 'Release disbursal hold', setBgvR: 'Change BGV status', toggleBank: 'Change bank verification'};
 Object.assign(ACT, {
   needReason(action, ...args) { U.modal = {type: 'reason', action, args}; },
   reasonGo() { const r = val('rsnText'), m = U.modal; if (!r || r.length < 5) return 'Enter a reason (at least 5 characters)'; U.modal = null; U.lastReason = r; const e = ACT[m.action](...m.args, r); U.lastReason = null; return e; },
@@ -2063,6 +2063,7 @@ Object.assign(ACT, {
   earn(pid, date, v) { U.earn[pid + date] = Math.max(0, +v || 0); },
   adjEmi(pid) { const a = val('adjAmt'), r = val('adjReason'); if (!r) return 'Reason is mandatory'; U.payAdj[pid] = {amt: +a, reason: r}; audit(pid, 'EMI line reduced to ' + inr(+a), r); U.modal = null; },
   clearAdj(pid) { delete U.payAdj[pid]; },
+  syncPayout() { const pv = previewPayout(); if (!pv) return 'All payouts for this month are reported'; S.today = pv.date; runDaily(pv.date); applyPayout(pv.rows, pv.date); S.cal.payoutNo++; audit('Payout ' + pv.date, 'Paid batch received from Payout Automation (Kit EMI lines recovered)'); toast('Paid batch received from Payout Automation · EMI recoveries recorded'); },
   runPayout() { const pv = previewPayout(); if (!pv) return 'All payouts for this month are done'; S.today = pv.date; runDaily(pv.date); applyPayout(pv.rows, pv.date); S.cal.payoutNo++; U.payAdj = {}; audit('Payout ' + pv.date, 'Approved & released'); toast('Payout released · net to partners, Kit EMI to EMI Deduction Account · posted to EMI app (A7)'); },
   runAll() { let n = 0; while (previewPayout()) { const pv = previewPayout(); S.today = pv.date; runDaily(pv.date); applyPayout(pv.rows, pv.date); S.cal.payoutNo++; n++; U.payAdj = {}; } toast(n + ' payout(s) released'); },
   closeMonth() { if (previewPayout()) return 'Run the remaining payouts of the month first'; runDaily(monthEnd(S.cal.month)); closeMonth(); toast(monLabel(S.cal.month) + ' collection month closed'); },
@@ -2233,12 +2234,24 @@ function releaseDown(p, why) {
   note(p.id, 'Kredits refunded', `${inr(a.dp.amount)} down payment released back to your Kredits.`, 'home');
   alertA('Finance', `${p.name}: ${inr(a.dp.amount)} DP Kredits released (${why})`);
 }
-const KRT_LABEL = {MEMBERSHIP_REFUND: 'Membership fee refund (loan repaid)', TOPUP: 'Top-up', DP_HOLD: 'Down payment held', DP_RELEASE: 'Down payment refunded', DP_DEDUCT: 'Down payment deducted (go-live)'};
+const KRT_LABEL = {MEMBERSHIP_REFUND: 'Membership fee refund (loan repaid)', TOPUP: 'Top-up', DP_HOLD: 'Down payment held', DP_RELEASE: 'Down payment refunded', DP_DEDUCT: 'Down payment deducted (go-live)', EXIT_RECOVERY: 'Loan balance recovered on exit'};
 const krSummary = p => { const k = kr(p); return {bal: k.bal, held: k.held, avail: krAvail(p)}; };
+function exitRecover(pid, reason) {
+  const p = partner(pid), l = activeLoan(pid); if (!l) return 'No active kit loan';
+  const due = r2(recon(l).adv + sum(l.schedule.filter(x => x.status !== 'Posted'), x => x.emi));
+  const k = kr(p), take = r2(Math.min(krAvail(p), due));
+  if (take > 0) { k.bal = r2(k.bal - take); krTxn(p, 'EXIT_RECOVERY', -take, 'Loan balance recovered on exit'); }
+  l.exit = {at: nowTs(), due, fromKredits: take, left: r2(due - take), agent: due - take > 0.005 ? 'Recovery agent assigned' : null};
+  audit(l.klr, `Partner exit · ${inr(take)} recovered from Kredits${l.exit.agent ? ' · ' + inr(l.exit.left) + ' to recovery agent' : ''}`, reason);
+  alertA('Finance', `${p.name} exited: ${inr(take)} from Kredits${l.exit.agent ? ', ' + inr(l.exit.left) + ' assigned to recovery agent' : ''}`);
+  toast(l.exit.agent ? 'Kredits used; recovery agent assigned for the rest' : 'Loan balance recovered from Kredits');
+}
+Object.assign(ACT, {exitRecover});
 function goLiveDeduct(p) { // called when the partner becomes live (BGV clear + kit step completed)
   const a = asg(p), k = kr(p); if (!a?.dp || a.dp.status !== 'HELD' || !onboarded(p)) return;
   k.held = r2(Math.max(0, k.held - a.dp.amount)); k.bal = r2(k.bal - a.dp.amount); a.dp.status = 'DEDUCTED'; a.dp.deductedAt = nowTs();
   krTxn(p, 'DP_DEDUCT', -a.dp.amount, 'Kit down payment deducted on go-live');
+  (S.finLedger = S.finLedger || []).unshift({type: 'Kit DP', pid: p.id, name: p.name, kitValue: a.total || 0, dp: a.dp.amount, at: nowTs(), method: 'Kredits', ref: a.downPayId, kreditsDeducted: a.dp.amount, receipt: 'RCPT-' + pad(nx('pay'), 6), loanRemaining: r2((a.total || 0) - a.dp.amount)});
   note(p.id, 'Down payment deducted from Kredits', `${inr(a.dp.amount)} deducted now that you are live. Kredits balance ${inr(k.bal)}.`, 'home');
   audit(p.id, `DP ${inr(a.dp.amount)} deducted from Kredits on go-live`);
 }
@@ -2320,7 +2333,7 @@ Object.assign(ACT, {
   },
   kbOpenPhone(pid) { U.view = 'split'; U.pid = pid; U.ps = 'home'; U.pstack = []; U.sheet = null; },
   bizUpload(klr, doc) { uploadInfoDoc(klr, doc); toast('Document re-uploaded to lender (A2)'); },
-  pickupDone() { const o = orderById(U.modal.id); if (val('puCode') !== o.otp) return 'Pickup code does not match'; if (!val('puItems')) return 'Confirm the items were checked with the partner'; o.photo = samplePhoto('#E8F5E9', '📦'); o.pickupBy = actor(); deliverOrder(o.id, 'Collected at office · code verified · photo · ' + actor()); U.modal = null; toast('Kit handed over at office'); },
+  pickupDone() { const o = orderById(U.modal.id); if (val('puCode') !== o.otp) return 'Pickup code does not match'; if (!val('puItems')) return 'Confirm the items were checked with the partner'; o.photo = samplePhoto('#E8F5E9', '📦'); o.pickupBy = actor(); deliverOrder(o.id, 'Collected from e-commerce team · code verified · photo · ' + actor()); U.modal = null; toast('Kit handed over by e-commerce team'); },
   handOver(id) { const o = orderById(id); o.photo = samplePhoto('#E8F5E9', '📦'); deliverOrder(id, 'Business handover (photo) · ' + actor()); toast('Kit handed over · photo saved'); },
 });
 const asgRowStatus = (p, a) => {
@@ -2393,7 +2406,7 @@ AP.kitreq = () => {
   const ok = S.ownKit.slice().reverse(), od = S.orders.slice().reverse();
   const rows = ok.map(r => { const p = partner(r.pid); const kit = defaultKit(p.cat); return `<tr><td class="mono">${p.id}</td><td>${p.name}</td><td>${p.cat}</td><td>${p.type}</td><td>${bd('Own Kit', 'amber')}</td><td class="num">${inr(sum(kitLines(kit, r.owned), l => l.total))}</td><td>${bd(r.status, r.status === 'Approved' ? 'green' : r.status === 'Rejected' ? 'red' : 'amber')}</td><td>${fmtD(r.at)}</td><td>${Math.max(0, Math.round((D(S.today) - D(r.at)) / 864e5))} d</td><td class="right"><button class="btn sm" ${ca('viewOwnKit', r.id)}>View</button></td></tr>`; })
     .concat(od.map(o => { const p = partner(o.pid), pi = piByNo(o.piNo); return `<tr><td class="mono">${p.id}</td><td>${p.name}</td><td>${p.cat}</td><td>${p.type}</td><td>${bd(o.src, o.src === 'EMI' ? 'blue' : 'purple')} <span class="xs mono">${o.id}</span></td><td class="num">${inr(pi.total)}</td><td>${kitBadge(o.status)}</td><td>${fmtD(o.at)}</td><td>${Math.max(0, Math.round((D(S.today) - D(o.at)) / 864e5))} d</td>
-      <td class="right" style="white-space:nowrap"><button class="btn sm ghost" ${ca('showPI', o.piNo)}>PI</button>${pi.invoiceNo ? `<button class="btn sm ghost" ${ca('showPI', o.piNo)}>Invoice</button>` : ''}${o.status === 'KIT_ORDERED' ? B('Mark ready for pickup', 'sm', 'dispatch', ca('dispatch', o.id)) : ''}${o.status === 'KIT_DISPATCHED' ? B('Hand over at office', 'sm pri', 'dispatch', ca('modal', {type: 'pickup', id: o.id})) : ''}</td></tr>`; }));
+      <td class="right" style="white-space:nowrap"><button class="btn sm ghost" ${ca('showPI', o.piNo)}>PI</button>${pi.invoiceNo ? `<button class="btn sm ghost" ${ca('showPI', o.piNo)}>Invoice</button>` : ''}${o.status === 'KIT_ORDERED' ? B('Mark ready for pickup', 'sm', 'dispatch', ca('dispatch', o.id)) : ''}${o.status === 'KIT_DISPATCHED' ? B('Hand over (e-commerce)', 'sm pri', 'dispatch', ca('modal', {type: 'pickup', id: o.id})) : ''}</td></tr>`; }));
   return ph('Kit Requests', 'Own Kit requests and kit orders (Partner Store flow)') + `<div class="card">${tbl(['Partner code', 'Name', 'Category', 'Type', 'Request', '#Kit value', 'Status', 'Created', 'Ageing', ''], rows)}</div>`;
 };
 function slaLeft(l) {
@@ -2457,7 +2470,7 @@ AP.accountD = () => {
   const tabs = [['overview', 'Overview'], ['lender', 'Lender ledger'], ['partner', 'Partner recovery ledger'], ['cycles', 'Cycles'], ['mg', 'MG set-off & recovery']];
   let body = '';
   if (tab === 'overview') body = `<div class="grid2">${card('Loan', `<dl class="kv"><dt>KLR</dt><dd class="mono">${l.klr}</dd><dt>Lender application</dt><dd class="mono">${l.lenderAppId}</dd><dt>Loan account (LAN)</dt><dd class="mono">${l.lan}</dd><dt>Disbursed</dt><dd>${inr(l.disbursed)} on ${fmtD(l.disbursedAt)}</dd><dt>UTR</dt><dd class="mono">${l.utr}</dd><dt>Tenure · EMI</dt><dd>${l.tenure} months · ${inr(l.emi)}</dd><dt>First / last due</dt><dd>${fmtD(l.schedule[0]?.due)} → ${fmtD(l.schedule.slice(-1)[0]?.due)}</dd><dt>First collection month</dt><dd>${monLabel(l.firstColl)}</dd>${l.foreclosure ? `<dt>Foreclosure</dt><dd>${inr(l.foreclosure.amount)} · ${l.foreclosure.paid ? 'paid' : 'quoted'}</dd>` : ''}${l.noc ? `<dt>NOC</dt><dd>${l.noc}</dd>` : ''}</dl>`)}
-      ${card('Reconciliation (daily check)', `<dl class="kv"><dt>Remitted to lender</dt><dd>${inr(rc.remitted)}</dd><dt>Recovered from partner</dt><dd>${inr(rc.recovered)}</dd><dt>Partner Advance</dt><dd>${inr(rc.adv)}</dd><dt>Check</dt><dd>${rc.ok ? bd('remitted = recovered + advance ✓', 'green') : bd('Mismatch → exceptions report', 'red')}</dd></dl>`)}</div>
+      ${card('Reconciliation (daily check)', `<dl class="kv"><dt>Remitted to lender</dt><dd>${inr(rc.remitted)}</dd><dt>Recovered from partner</dt><dd>${inr(rc.recovered)}</dd><dt>Partner Advance</dt><dd>${inr(rc.adv)}</dd><dt>Check</dt><dd>${rc.ok ? bd('remitted = recovered + advance ✓', 'green') : bd('Mismatch → exceptions report', 'red')}</dd></dl>${l.exit ? `<div class="note mt8 xs">Partner exited ${fmtTs(l.exit.at)} · ${inr(l.exit.fromKredits)} recovered from Kredits${l.exit.agent ? ' · ' + inr(l.exit.left) + ' with recovery agent' : ''}. Loan closes only when the ledger is zero.</div>` : `<button class="btn sm mt8" ${ca('needReason', 'exitRecover', l.pid)}>Partner exit · recover balance</button>`}`)}</div>
       ${card('Lender repayment schedule', tbl(['#', 'Due date', '#EMI', '#Principal', '#Interest', '#Remitted', 'Status'], l.schedule.map(s => `<tr><td>${s.no}</td><td>${fmtD(s.due)}</td><td class="num">${inr(s.emi)}</td><td class="num">${inr(s.principal)}</td><td class="num">${inr(s.interest)}</td><td class="num">${inr(s.remitted)}</td><td>${bd(s.status, s.status === 'Posted' ? 'green' : s.status === 'Pending' ? '' : 'blue')}${s.overdue ? ' ' + bd('Lender overdue', 'red') : ''}</td></tr>`)))}`;
   if (tab === 'lender') body = card('Lender ledger · what Kapston owes and pays the lender', tbl(['Instalment', 'Due date', '#EMI due', '#Remitted', 'Postings (batch · UTR)', 'Lender posting', 'Paid / pending'], l.schedule.map((s, i) => `<tr><td>${s.no}</td><td>${fmtD(s.due)}</td><td class="num">${inr(s.emi)}</td><td class="num">${inr(s.remitted)}</td><td class="xs">${s.postings.map(id => { const po = S.postings.find(x => x.id === id); const it = po.items.find(x => x.klr === l.klr); return `<div>${po.id} · ${inr(it.amount)} · <span class="mono">${po.utr}</span> ${po.source === 'KAPSTON_SHORTFALL' ? bd('Kapston', 'amber') : ''}</div>`; }).join('') || '—'}</td><td>${bd(s.status === 'Posted' ? 'Posted (W4)' : s.status, s.status === 'Posted' ? 'green' : '')}</td><td>${l.schedule.slice(0, i + 1).filter(x => x.status === 'Posted').length} / ${l.tenure - l.schedule.slice(0, i + 1).filter(x => x.status === 'Posted').length}</td></tr>`)));
   if (tab === 'partner') {
@@ -2497,8 +2510,8 @@ AP.payout = () => {
   const tab = U.actx.tab || 'run';
   const tabs = `<div class="subtabs"><button class="${tab === 'run' ? 'on' : ''}" ${ca('aTab', 'run')}>Payout runs</button><button class="${tab === 'partners' ? 'on' : ''}" ${ca('aTab', 'partners')}>Partner-wise payouts</button></div>`;
   const dates = payoutDates(S.cal.month), m = S.cal.month;
-  const head = ph('Payout Automation', `${monLabel(m)} · EMI partners: Mon/Wed/Fri run (${S.cal.payoutNo} of ${dates.length} released) · Other partners: daily payout · EMI ≤ ${S.rules.maxEmiPct ?? 80}% of each payout · On transfer: net → partner bank, Kit EMI → EMI Deduction Account ••${((S.lender.ded || {}).acc || '').slice(-4)}`,
-    tab === 'run' && previewPayout() ? `<div class="row">${B('Run all remaining (default earnings)', '', 'payout', ca('runAll'))}</div>` : '');
+  const head = ph('Kit EMI in Payouts', `Read-only · payouts are generated, approved and paid only in the existing Payout Automation (Initiator → payout L1 → payout L2 → Payment Processor). This module never initiates a payout. · ${monLabel(m)} · EMI partners: Mon/Wed/Fri run (${S.cal.payoutNo} of ${dates.length} released) · Other partners: daily payout · EMI ≤ ${S.rules.maxEmiPct ?? 80}% of each payout · On transfer: net → partner bank, Kit EMI → EMI Deduction Account ••${((S.lender.ded || {}).acc || '').slice(-4)}`,
+    '');
   if (tab === 'partners') {
     const f = U.actx;
     const ps = payoutEligible().concat(S.partners.filter(p => !payoutEligible().includes(p) && S.payouts.some(x => x.pid === p.id)))
@@ -2524,17 +2537,17 @@ AP.payout = () => {
       + `<div class="xs mut mt8"><b>Target</b> = EMI this month + carry-forward in. <b>Shortfall</b> = what the month could not collect for the lender: while the month is open it shows what is still pending; at month close Kapston pays it to the lender and it becomes next month's <b>carry-forward in</b>. Schedule switches to EMI automatically when the kit loan is disbursed and back to Daily when it closes.</div>`;
   }
   const pv = previewPayout();
-  const dailyN = payoutEligible().filter(p => payoutSched(p) === 'Daily').length;
   const hist = [...new Set(S.payouts.map(x => x.poId))].reverse().slice(0, 10);
+  const flow = ['Payout Initiator generates Home Service payout', 'Kit EMI line added by system (locked)', 'Payout L1 approves', 'Payout L2 approves', 'Payment Processor pays: net → partner, EMI → EMI Deduction Account'];
   return head + tabs
-    + `<div class="note blue mb12">${dailyN} non-EMI partner(s) are paid daily by the existing payout automation (last daily payout: ${fmtD(S.lastDaily)}). This run covers only partners on Kit EMI. <a href="#" onclick="event.preventDefault();act('aTab','partners')">See partner-wise payouts →</a></div>`
-    + (pv ? card(`Next EMI payout run · ${fmtDw(pv.date)} (${pv.idx + 1} of ${pv.n})`, tbl(['Partner', '#Gross earnings', '#No-show / other', '#EMI share', '#Cap (earn − MinPay)', '#Kit EMI line', '#Kredit', '#Net transfer', ''], pv.rows.map(r => `<tr><td>${r.name}<div class="xs mut mono">${r.pid}</div></td>
-        <td class="num"><input class="inp" type="number" style="width:100px;text-align:right" value="${r.gross}" onchange="act('earn','${r.pid}','${pv.date}',this.value)"></td><td class="num">${r.other ? inr(r.other) : '—'}</td><td class="num">${r.cycle ? inr(r.share) : '—'}</td><td class="num">${r.cycle ? inr(r.cap) : '—'}</td>
-        <td class="num">${r.cycle ? `<b style="color:var(--red)">${inr(r.emi)}</b><div class="xs mut">Kit EMI – ${r.klr} – ${monLabel(S.cal.month)}</div>${r.adj ? `<div class="xs" style="color:var(--amber)">Reduced: ${esc(r.adj)}</div>` : ''}` : '—'}</td><td class="num">${r.kredit ? inr(r.kredit) : '—'}</td><td class="num b">${inr(r.net)}</td>
-        <td>${r.cycle ? (U.payAdj[r.pid] ? `<button class="btn sm ghost" ${ca('clearAdj', r.pid)}>Undo</button>` : B('Reduce / skip', 'sm ghost', 'payout', ca('modal', {type: 'adj', pid: r.pid, emi: r.emi}))) : ''}</td></tr>`))
-        + `<div class="row mt12"><div class="xs mut sp">Deduction order: existing approved deductions → Kit EMI → Kredit auto-recharge. EMI share = (target − collected) ÷ payouts left, capped at earnings above min payable; never negative.</div>${B('Approve & release payout', 'pri', 'payout', ca('runPayout'))}</div>`)
-      : `<div class="note green mb12">All ${dates.length} payouts of ${monLabel(S.cal.month)} are released. Close the collection month in <a href="#" onclick="event.preventDefault();act('aGo','remit')">Monthly EMI Remittance</a>.</div>`)
-    + card('Recent payouts', tbl(['Payout', 'Type', 'Partners', '#Gross', '#Kit EMI', '#Net'], hist.map(id => { const xs = S.payouts.filter(x => x.poId === id); return `<tr><td class="mono">${id}</td><td>${schedBadge(xs[0].sched || (id.startsWith('PD') ? 'Daily' : 'EMI'))}</td><td>${xs.map(x => partner(x.pid).name.split(' ')[0]).join(', ')}</td><td class="num">${inr(sum(xs, x => x.gross))}</td><td class="num">${inr(sum(xs, x => sum(x.deds.filter(d => d.type === 'EMI'), d => d.amt)))}</td><td class="num">${inr(sum(xs, x => x.net))}</td></tr>`; })));
+    + `<div class="note blue mb12"><b>Payouts are not run from here.</b> When the Payout Initiator generates a <b>Home Service</b> payout in Payout Automation, the system adds the Kit EMI line below to each EMI partner. Nobody can edit its amount; if a partner or job is deselected, the EMI share not taken moves to that partner's next payout in the month. Insta Assist payouts never carry a Kit EMI line. A failed payment is not counted as recovered until it is re-processed.</div>`
+    + `<div class="row wrap mb12" style="gap:6px">${flow.map((t, i) => `<span class="pill">${i + 1}. ${t}</span>`).join('<span class="mut">→</span>')}</div>`
+    + (pv ? card(`Kit EMI lines for the next Home Service payout · ${fmtDw(pv.date)} (${pv.idx + 1} of ${pv.n} on the EMI schedule)`, tbl(['Partner', '#Gross earnings (from payout)', '#EMI share', '#Cap (' + (S.rules.maxEmiPct ?? 80) + '% of payout)', '#Kit EMI line (system, locked)', '#Net to partner'], pv.rows.filter(r => r.cycle).map(r => `<tr><td>${r.name}<div class="xs mut mono">${r.pid}</div></td>
+        <td class="num">${inr(r.gross)}</td><td class="num">${inr(r.share)}</td><td class="num">${inr(r.cap)}</td>
+        <td class="num"><b style="color:var(--red)">${inr(r.emi)}</b> 🔒<div class="xs mut">Kit EMI – ${r.klr} – ${monLabel(S.cal.month)}</div></td><td class="num b">${inr(r.net)}</td></tr>`))
+        + `<div class="row mt12"><div class="xs mut sp">Deduction order inside the payout: Other Deduction → EMI → Kredit Recharge. EMI share = month's remaining target ÷ payouts left on the EMI schedule, capped at ${S.rules.maxEmiPct ?? 80}% of the payout.</div><button class="btn sm ghost" ${ca('syncPayout')} title="Prototype only: simulates Payout Automation reporting a paid batch back to this module">Demo: receive paid batch from Payout Automation</button></div>`)
+      : `<div class="note green mb12">All ${pv === null ? '' : ''}EMI-schedule payouts of ${monLabel(S.cal.month)} are reported paid. Close the collection month in <a href="#" onclick="event.preventDefault();act('aGo','remit')">Monthly EMI Remittance</a>.</div>`)
+    + card('Payout batches reported by Payout Automation', tbl(['Batch', 'Batch type', 'Partners', '#Gross', '#Kit EMI', '#Net payout', 'Status'], hist.map(id => { const xs = S.payouts.filter(x => x.poId === id); return `<tr><td class="mono">${id}</td><td>${(xs[0].sched || (id.startsWith('PD') ? 'Daily' : 'EMI')) === 'EMI' ? 'Home Service (EMI schedule)' : 'Home Service (daily)'}</td><td>${xs.map(x => partner(x.pid).name.split(' ')[0]).join(', ')}</td><td class="num">${inr(sum(xs, x => x.gross))}</td><td class="num">${inr(sum(xs, x => sum(x.deds.filter(d => d.type === 'EMI'), d => d.amt)))}</td><td class="num">${inr(sum(xs, x => x.net))}</td><td>${bd('Paid', 'green')}</td></tr>`; })));
 };
 AP.payoutD = () => {
   const p = partner(U.actx.pid); if (!p) return AP.payout();
@@ -2745,7 +2758,7 @@ function renderModal() {
   if (m.type === 'reject') { title = 'Reject application ' + m.klr; body = `<div class="fld"><label>Reason (mandatory, sent to lender as cancel · A5)</label><textarea id="rjReason" class="inp"></textarea></div>`; foot = `<button class="btn" ${ca('closeModal')}>Cancel</button><button class="btn pri" ${ca('rejectApp', m.klr)}>Reject</button>`; }
   if (m.type === 'esPack') { const p = partner(m.pid); wide = true; title = 'Loan document pack · ' + p.name; body = packHtml(p); foot = `<button class="btn pri" ${ca('esPack', p.id)}>⬇ Download signed PDF</button>`; }
   if (m.type === 'reason') { title = REASON_TITLES[m.action] || 'Reason required'; body = `<div class="fld"><label>Reason (mandatory · saved in the audit trail with your name, role and time)</label><textarea id="rsnText" class="inp" placeholder="Why are you doing this?"></textarea></div>`; foot = `<button class="btn" ${ca('closeModal')}>Cancel</button><button class="btn pri" ${ca('reasonGo')}>Confirm</button>`; }
-  if (m.type === 'pickup') { const o = orderById(m.id), p = partner(o.pid), pi = piByNo(o.piNo); title = 'Hand over kit at office · ' + p.name;
+  if (m.type === 'pickup') { const o = orderById(m.id), p = partner(o.pid), pi = piByNo(o.piNo); title = 'E-commerce team · hand over kit · ' + p.name;
     body = `<div class="xs mut mb12">Ask the partner for the pickup code shown in their app and check their Aadhaar or PAN.</div><div class="grid2"><div class="fld"><label>Pickup code from partner</label><input id="puCode" class="inp" maxlength="4" placeholder="••••"></div><div class="fld"><label>Handover photo</label><div class="row"><span style="font-size:28px">📷</span><span class="xs mut">Captured on save (demo)</span></div></div></div>
       <div class="mt12">${tbl(['Item', 'Qty'], pi.lines.map(l => `<tr><td>${esc(l.name)}</td><td>${l.qty}</td></tr>`), '', true)}</div>
       <label class="chk mt12"><input id="puItems" type="checkbox"><span class="sm">All items checked with the partner and handed over</span></label><div class="xs mut mt8">Demo pickup code: <b>${o.otp}</b></div>`;
